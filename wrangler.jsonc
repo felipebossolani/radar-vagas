@@ -1,0 +1,37 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "radar-vagas",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-11",
+  "observability": { "enabled": true },
+
+  // Every 6 hours, enqueue one message per job board.
+  "triggers": { "crons": ["0 */6 * * *"] },
+
+  "assets": { "directory": "./public" },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "radar-vagas",
+      // Replaced by the id from `wrangler d1 create radar-vagas` on the first deploy.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  "queues": {
+    "producers": [{ "binding": "CRAWL_QUEUE", "queue": "radar-vagas-crawl" }],
+    "consumers": [
+      {
+        "queue": "radar-vagas-crawl",
+        "max_batch_size": 10,
+        "max_batch_timeout": 5,
+        // Two consumers at most, to stay polite with the job boards.
+        "max_concurrency": 2,
+        "max_retries": 5,
+        "dead_letter_queue": "radar-vagas-crawl-dlq"
+      }
+    ]
+  }
+}
