@@ -14,8 +14,8 @@
     {
       "binding": "DB",
       "database_name": "radar-vagas",
-      // Replaced by the id from `wrangler d1 create radar-vagas` on the first deploy.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      // From `wrangler d1 create radar-vagas`. A fork needs its own.
+      "database_id": "424ba3b7-bc8a-4a82-9ecf-4947736116cd",
       "migrations_dir": "migrations"
     }
   ],
