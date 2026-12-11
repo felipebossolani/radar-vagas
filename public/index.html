@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Radar de vagas</title>
+    <meta name="description" content="Vagas de tecnologia coletadas das páginas de carreira das empresas." />
+    <style>
+      :root {
+        --bg: #f3f4f6; --paper: #fff; --ink: #1f2328; --muted: #59636e; --line: #d8dee4;
+        --accent: #11524c; --accent-soft: #e6efee;
+        --serif: 'Iowan Old Style', 'Palatino Linotype', 'Liberation Serif', Georgia, serif;
+        --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        --mono: ui-monospace, 'DejaVu Sans Mono', Menlo, Consolas, monospace;
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(--sans); }
+      main { max-width: 860px; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+      h1 { font: 600 2.4rem/1.15 var(--serif); margin: 0 0 0.4rem; }
+      .lead { color: var(--muted); margin: 0 0 1.5rem; }
+      form { display: grid; grid-template-columns: 1fr auto auto; gap: 0.5rem; margin-bottom: 1rem; }
+      input, select { font: inherit; padding: 0.6rem 0.75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); }
+      input:focus, select:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+      .status { font: 0.8rem var(--mono); color: var(--muted); min-height: 1.2rem; margin: 0 0 0.5rem; }
+      ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.5rem; }
+      li a { display: block; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 0.85rem 1rem; text-decoration: none; color: inherit; }
+      li a:hover { border-color: var(--accent); }
+      .title { font: 600 1.05rem var(--serif); color: var(--ink); }
+      .meta { font-size: 0.85rem; color: var(--muted); margin-top: 0.15rem; }
+      .tag { font: 0.72rem var(--mono); color: var(--accent); background: var(--accent-soft); padding: 0.1rem 0.4rem; border-radius: 4px; margin-left: 0.4rem; }
+      button { font: inherit; margin-top: 1rem; padding: 0.6rem 1rem; border: 1px solid var(--accent); background: var(--paper); color: var(--accent); border-radius: 8px; cursor: pointer; }
+      footer { margin-top: 3rem; font-size: 0.85rem; color: var(--muted); }
+      footer a { color: var(--accent); }
+      @media (max-width: 600px) { form { grid-template-columns: 1fr; } }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Radar de vagas</h1>
+      <p class="lead">Vagas de tecnologia coletadas das páginas de carreira das empresas, atualizadas a cada 6 horas.</p>
+
+      <form id="search">
+        <input name="q" type="search" placeholder="Cargo, por exemplo: backend, dados, mobile" maxlength="100" autocomplete="off" />
+        <select name="company"><option value="">Todas as empresas</option></select>
+        <select name="workplace">
+          <option value="">Qualquer modelo</option>
+          <option value="remote">Remoto</option>
+          <option value="hybrid">Híbrido</option>
+          <option value="onsite">Presencial</option>
+        </select>
+      </form>
+      <p class="status" id="status"></p>
+      <ul id="jobs"></ul>
+      <button id="more" hidden>Carregar mais</button>
+
+      <footer>
+        Código aberto em <a href="https://github.com/felipebossolani/radar-vagas">github.com/felipebossolani/radar-vagas</a>.
+        Parte do <a href="https://felipebossolani.github.io/roadmap-engenharia-ia/">Roadmap de Engenharia de IA</a>.
+      </footer>
+    </main>
+
+    <script type="module">
+      const form = document.getElementById('search');
+      const list = document.getElementById('jobs');
+      const status = document.getElementById('status');
+      const more = document.getElementById('more');
+      const WORKPLACE = { remote: 'Remoto', hybrid: 'Híbrido', onsite: 'Presencial' };
+      let nextOffset = null;
+      let controller;
+
+      const stats = await fetch('/api/stats').then((r) => r.json()).catch(() => ({ boards: [] }));
+      for (const b of stats.boards) form.company.append(new Option(`${b.company} (${b.open_jobs})`, b.company));
+
+      function render(job) {
+        const li = document.createElement('li');
+        const a = Object.assign(document.createElement('a'), { href: job.url, target: '_blank', rel: 'noopener noreferrer' });
+        const title = Object.assign(document.createElement('div'), { className: 'title', textContent: job.title });
+        if (job.workplace) title.append(Object.assign(document.createElement('span'), { className: 'tag', textContent: WORKPLACE[job.workplace] }));
+        const meta = Object.assign(document.createElement('div'), {
+          className: 'meta',
+          textContent: [job.company, job.department, job.location].filter(Boolean).join(' · '),
+        });
+        a.append(title, meta);
+        li.append(a);
+        return li;
+      }
+
+      async function load(offset = 0) {
+        controller?.abort();
+        controller = new AbortController();
+        const params = new URLSearchParams({ limit: '20', offset: String(offset) });
+        for (const [k, v] of new FormData(form)) if (v) params.set(k, v);
+        status.textContent = 'Buscando…';
+        try {
+          const res = await fetch(`/api/jobs?${params}`, { signal: controller.signal });
+          const body = await res.json();
+          if (!res.ok) throw new Error(body.errors?.join('; ') ?? res.statusText);
+          if (offset === 0) list.replaceChildren();
+          list.append(...body.jobs.map(render));
+          nextOffset = body.next_offset;
+          more.hidden = nextOffset === null;
+          status.textContent = list.children.length ? '' : 'Nenhuma vaga encontrada.';
+        } catch (err) {
+          if (err.name !== 'AbortError') status.textContent = `Erro ao buscar vagas: ${err.message}`;
+        }
+      }
+
+      let debounce;
+      form.addEventListener('input', () => {
+        clearTimeout(debounce);
+        debounce = setTimeout(() => load(0), 250);
+      });
+      form.addEventListener('submit', (e) => e.preventDefault());
+      more.addEventListener('click', () => load(nextOffset));
+      load(0);
+    </script>
+  </body>
+</html>
