@@ -2,6 +2,8 @@
 
 Vagas de tecnologia coletadas das páginas de carreira das empresas.
 
+No ar: **https://radar-vagas.fbossolani.workers.dev**
+
 É o projeto prático do [Roadmap de Engenharia de IA](https://felipebossolani.github.io/roadmap-engenharia-ia/). Cada etapa do roadmap vira uma versão deste código, marcada com uma tag (`etapa-00`, `etapa-01`…). Para ver o projeto como ele estava numa etapa, abra a tag.
 
 ## Etapa 00: a base
