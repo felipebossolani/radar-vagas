@@ -1,6 +1,6 @@
 # Radar de vagas
 
-Vagas de tecnologia coletadas das páginas de carreira de 23 empresas brasileiras, com filtro para vagas no Brasil e só de tecnologia.
+Vagas de tecnologia coletadas das páginas de carreira de 23 empresas brasileiras, mostrando só as vagas de tecnologia no Brasil.
 
 No ar: **https://radar-vagas.fbossolani.workers.dev**
 
