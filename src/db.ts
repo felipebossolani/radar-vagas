@@ -1,4 +1,5 @@
 import type { Board } from './boards';
+import { isBrazil, isTech } from './classify';
 import type { Listing } from './sources/types';
 
 export const jobId = (b: Pick<Board, 'source' | 'board'>, externalId: string) => `${b.source}:${b.board}:${externalId}`;
@@ -16,13 +17,14 @@ export function upsertJob(db: D1Database, b: Board, job: Listing, now: string) {
   return db
     .prepare(
       `INSERT INTO jobs (id, source, board, external_id, company, title, department, location, workplace, url,
-                         description, version, published_at, first_seen_at, updated_at, closed_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14, NULL)
+                         description, version, published_at, first_seen_at, updated_at, closed_at, brazil, tech)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14, NULL, ?15, ?16)
        ON CONFLICT (id) DO UPDATE SET
          company = excluded.company, title = excluded.title, department = excluded.department,
          location = excluded.location, workplace = excluded.workplace, url = excluded.url,
          description = excluded.description, version = excluded.version,
-         published_at = excluded.published_at, updated_at = excluded.updated_at, closed_at = NULL`,
+         published_at = excluded.published_at, updated_at = excluded.updated_at, closed_at = NULL,
+         brazil = excluded.brazil, tech = excluded.tech`,
     )
     .bind(
       jobId(b, job.externalId),
@@ -39,6 +41,8 @@ export function upsertJob(db: D1Database, b: Board, job: Listing, now: string) {
       job.version,
       job.publishedAt ?? null,
       now,
+      isBrazil(job.location) ? 1 : 0,
+      isTech(job.title, job.department) ? 1 : 0,
     );
 }
 
@@ -46,12 +50,9 @@ export function closeJob(db: D1Database, b: Board, externalId: string, now: stri
   return db.prepare('UPDATE jobs SET closed_at = ? WHERE id = ? AND closed_at IS NULL').bind(now, jobId(b, externalId));
 }
 
+/** Last crawl result of a board, for the stats endpoint and debugging. */
 export function recordCrawl(db: D1Database, b: Board, status: string, openJobs: number, now: string) {
   return db
-    .prepare(
-      `INSERT INTO boards (source, board, company, last_crawled_at, last_status, open_jobs) VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT (source, board) DO UPDATE SET company = excluded.company, last_crawled_at = excluded.last_crawled_at,
-         last_status = excluded.last_status, open_jobs = excluded.open_jobs`,
-    )
-    .bind(b.source, b.board, b.company, now, status, openJobs);
+    .prepare('UPDATE boards SET last_crawled_at = ?, last_status = ?, open_jobs = ? WHERE source = ? AND board = ?')
+    .bind(now, status, openJobs, b.source, b.board);
 }

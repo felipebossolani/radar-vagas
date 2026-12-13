@@ -1,6 +1,6 @@
 # Radar de vagas
 
-Vagas de tecnologia coletadas das páginas de carreira das empresas.
+Vagas de tecnologia coletadas das páginas de carreira de 23 empresas brasileiras, com filtro para vagas no Brasil e só de tecnologia.
 
 No ar: **https://radar-vagas.fbossolani.workers.dev**
 
@@ -25,13 +25,15 @@ Ainda sem IA. Antes do modelo, a coleta, a fila, o banco e a API precisam aguent
 Cron (a cada 6 h)
   └─> fila: uma mensagem por empresa
         └─> lista as vagas da empresa e compara com o que está no banco
-              ├─ Ashby: a lista já traz a descrição, grava direto
-              └─ Greenhouse: enfileira só as vagas novas ou alteradas
+              ├─ Ashby e Lever: a lista já traz a descrição, grava direto
+              └─ Greenhouse: enfileira só as vagas novas ou alteradas, 4 por mensagem
                     └─> busca o detalhe e grava
               └─ vaga que sumiu da lista é marcada como fechada
 
 D1 <── API (/api/jobs, /api/jobs/:id, /api/stats) <── página em public/
 ```
+
+Ao gravar, cada vaga ganha duas marcas: se é no Brasil (pelo local) e se é de tecnologia (pelo cargo e departamento). São regras de palavra-chave em [`src/classify.ts`](src/classify.ts), simples de propósito: a etapa 02 troca isso por extração com LLM.
 
 Só vaga nova ou alterada é gravada. Isso mantém a coleta dentro do plano grátis e é a base para, nas próximas etapas, só mandar para o LLM o que mudou.
 
@@ -41,15 +43,31 @@ Só APIs públicas de vagas, feitas para outros sites lerem:
 
 - [Greenhouse Job Board API](https://developers.greenhouse.io/job-board.html)
 - [Ashby Job Posting API](https://developers.ashbyhq.com/docs/public-job-posting-api)
+- [Lever Postings API](https://github.com/lever/postings-api)
+- [Workable Job Widget API](https://help.workable.com/hc/en-us/articles/115012771647) e [Recruitee Careers Site API](https://docs.recruitee.com/reference/offers): adaptadores prontos, ainda sem empresa brasileira encontrada
 
-As requisições se identificam no `User-Agent` com o link deste repositório, e no máximo duas rodam em paralelo. Para incluir uma empresa, edite [`src/boards.ts`](src/boards.ts).
+O SmartRecruiters ficou de fora: o `robots.txt` da API dele proíbe robôs.
+
+As requisições se identificam no `User-Agent` com o link deste repositório, e no máximo duas rodam em paralelo.
+
+### Incluir uma empresa
+
+A lista fica na tabela `boards` do D1, então não precisa de deploy. Confira antes que a API da plataforma responde com vagas no Brasil para aquele identificador (outra empresa pode ter o mesmo nome):
+
+```sh
+npx wrangler d1 execute radar-vagas --remote \
+  --command "INSERT INTO boards (source, board, company) VALUES ('greenhouse', 'slug', 'Empresa')"
+```
+
+Para que a inclusão fique no histórico do projeto, abra um PR com uma migração nova em [`migrations/`](migrations/), como a [`0004_more_boards.sql`](migrations/0004_more_boards.sql). Para pausar uma empresa: `UPDATE boards SET enabled = 0 WHERE ...`.
 
 ## Por que 100% Cloudflare
 
 Tudo roda no plano grátis do Workers, sem servidor. Os limites que moldaram o código:
 
 - **10 ms de CPU por invocação.** Por isso a coleta é dividida em mensagens pequenas na fila, e o código é TypeScript (Python nos Workers carrega o interpretador inteiro).
-- **10 mil operações de fila e 100 mil escritas no D1 por dia.** Por isso só se grava o que mudou.
+- **10 mil operações de fila por dia (3 por mensagem) e 50 requisições externas por invocação.** Por isso cada mensagem leva até 4 vagas, e uma empresa nova entra com no máximo 200 vagas por coleta; o resto vem nas coletas seguintes.
+- **100 mil escritas no D1 por dia.** Por isso só se grava o que mudou.
 
 O roadmap ensina Postgres. Aqui o banco é D1 (SQLite) para caber no plano grátis.
 

@@ -1,8 +1,6 @@
 import { Hono } from 'hono';
-import { boards } from './boards';
 
 const WORKPLACES = ['remote', 'hybrid', 'onsite'] as const;
-const COMPANIES = new Set(boards.map((b) => b.company));
 // Data changes every 6 hours; a few minutes of staleness is fine and saves D1 reads.
 const CACHE = 'public, max-age=300';
 
@@ -14,13 +12,17 @@ api.get('/jobs', async (c) => {
   const q = c.req.query('q')?.trim() ?? '';
   const company = c.req.query('company') ?? '';
   const workplace = c.req.query('workplace') ?? '';
+  const brazil = c.req.query('brazil') ?? '';
+  const tech = c.req.query('tech') ?? '';
   const limit = Number(c.req.query('limit') ?? 20);
   const offset = Number(c.req.query('offset') ?? 0);
 
   const errors: string[] = [];
   if (q.length > 100) errors.push('q: at most 100 characters');
-  if (company && !COMPANIES.has(company)) errors.push(`company: one of ${[...COMPANIES].join(', ')}`);
+  if (company.length > 100) errors.push('company: at most 100 characters');
   if (workplace && !(WORKPLACES as readonly string[]).includes(workplace)) errors.push(`workplace: one of ${WORKPLACES.join(', ')}`);
+  if (brazil && brazil !== '1') errors.push('brazil: 1 or absent');
+  if (tech && tech !== '1') errors.push('tech: 1 or absent');
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) errors.push('limit: integer from 1 to 50');
   if (!Number.isInteger(offset) || offset < 0 || offset > 1000) errors.push('offset: integer from 0 to 1000');
   if (errors.length) return c.json({ errors }, 400);
@@ -40,6 +42,8 @@ api.get('/jobs', async (c) => {
     where.push('workplace = ?');
     params.push(workplace);
   }
+  if (brazil) where.push('brazil = 1');
+  if (tech) where.push('tech = 1');
 
   const { results } = await c.env.DB.prepare(
     `SELECT id, company, title, department, location, workplace, url, published_at FROM jobs
@@ -67,7 +71,7 @@ api.get('/jobs/:id', async (c) => {
 
 api.get('/stats', async (c) => {
   const { results } = await c.env.DB.prepare(
-    'SELECT company, source, open_jobs, last_crawled_at, last_status FROM boards ORDER BY company',
+    'SELECT company, source, open_jobs, last_crawled_at, last_status FROM boards WHERE enabled = 1 ORDER BY company',
   ).all();
   c.header('cache-control', CACHE);
   return c.json({ boards: results });

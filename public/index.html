@@ -31,6 +31,9 @@
       button { font: inherit; margin-top: 1rem; padding: 0.6rem 1rem; border: 1px solid var(--accent); background: var(--paper); color: var(--accent); border-radius: 8px; cursor: pointer; }
       footer { margin-top: 3rem; font-size: 0.85rem; color: var(--muted); }
       footer a { color: var(--accent); }
+      .filters { grid-column: 1 / -1; display: flex; gap: 1.25rem; font-size: 0.9rem; color: var(--muted); }
+      .filters label { display: flex; align-items: center; gap: 0.35rem; cursor: pointer; }
+      .filters input { accent-color: var(--accent); }
       @media (max-width: 600px) { form { grid-template-columns: 1fr; } }
     </style>
   </head>
@@ -48,6 +51,10 @@
           <option value="hybrid">Híbrido</option>
           <option value="onsite">Presencial</option>
         </select>
+        <div class="filters">
+          <label><input type="checkbox" name="brazil" value="1" checked /> Só no Brasil</label>
+          <label><input type="checkbox" name="tech" value="1" checked /> Só tecnologia</label>
+        </div>
       </form>
       <p class="status" id="status"></p>
       <ul id="jobs"></ul>
