@@ -1,11 +1,11 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { boards } from '../src/boards';
-import { crawlBoard, crawlJob, enqueueBoards, handleBatch, type CrawlEnv } from '../src/crawl';
+import type { Board } from '../src/boards';
+import { crawlBoard, crawlJob, enqueueBoards, handleBatch, MAX_DETAILS_PER_CRAWL, type CrawlEnv } from '../src/crawl';
 import { ashbyJob, ashbyList, fakeFetch, fakeMessage, fakeQueue, ghJob, greenhouseJob, greenhouseList } from './fakes';
 
-const nubank = boards.find((b) => b.board === 'nubank')!;
-const vtex = boards.find((b) => b.board === 'vtex')!;
+const nubank: Board = { source: 'ashby', board: 'nubank', company: 'Nubank' };
+const vtex: Board = { source: 'greenhouse', board: 'vtex', company: 'VTEX' };
 
 let queue: ReturnType<typeof fakeQueue>;
 let crawlEnv: CrawlEnv;
@@ -14,16 +14,29 @@ const openJobs = async () =>
   (await env.DB.prepare('SELECT external_id, title, description, closed_at FROM jobs ORDER BY external_id').all()).results;
 
 beforeEach(async () => {
-  await env.DB.batch([env.DB.prepare('DELETE FROM jobs'), env.DB.prepare('DELETE FROM boards')]);
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM jobs'),
+    env.DB.prepare('DELETE FROM boards'),
+    env.DB.prepare(
+      "INSERT INTO boards (source, board, company) VALUES ('ashby', 'nubank', 'Nubank'), ('greenhouse', 'vtex', 'VTEX')",
+    ),
+  ]);
   queue = fakeQueue();
   crawlEnv = { DB: env.DB, CRAWL_QUEUE: queue };
 });
 
 describe('scheduled crawl', () => {
-  it('Should_EnqueueOneMessagePerBoard_When_CronFires', async () => {
+  it('Should_EnqueueOneMessagePerEnabledBoard_When_CronFires', async () => {
+    await env.DB.prepare(
+      "INSERT INTO boards (source, board, company, enabled) VALUES ('lever', 'paused', 'Paused', 0), ('smartrecruiters', 'x', 'No adapter', 1)",
+    ).run();
+
     await enqueueBoards(crawlEnv);
-    expect(queue.sent).toHaveLength(boards.length);
-    expect(queue.sent.every((m) => m.kind === 'board')).toBe(true);
+
+    expect(queue.sent).toEqual([
+      { kind: 'board', source: 'ashby', board: 'nubank' },
+      { kind: 'board', source: 'greenhouse', board: 'vtex' },
+    ]);
   });
 });
 
@@ -87,10 +100,17 @@ describe('board with a light list (Greenhouse)', () => {
       fakeFetch({ [greenhouseList('vtex')]: { jobs: [ghJob(1, 'A'), ghJob(2, 'B', '2026-12-05T10:00:00Z'), ghJob(3, 'C')] } }),
     );
 
-    expect(queue.sent).toEqual([
-      { kind: 'job', source: 'greenhouse', board: 'vtex', externalId: '2' },
-      { kind: 'job', source: 'greenhouse', board: 'vtex', externalId: '3' },
-    ]);
+    expect(queue.sent).toEqual([{ kind: 'jobs', source: 'greenhouse', board: 'vtex', externalIds: ['2', '3'] }]);
+  });
+
+  it('Should_GroupPostingsAndCapTheRun_When_BoardIsNew', async () => {
+    const jobs = Array.from({ length: MAX_DETAILS_PER_CRAWL + 10 }, (_, i) => ghJob(i + 1, `Job ${i + 1}`));
+
+    await crawlBoard(crawlEnv, vtex, fakeFetch({ [greenhouseList('vtex')]: { jobs } }));
+
+    const ids = queue.sent.flatMap((m) => (m.kind === 'jobs' ? m.externalIds : []));
+    expect(ids).toHaveLength(MAX_DETAILS_PER_CRAWL);
+    expect(queue.sent.length).toBeLessThan(ids.length);
   });
 
   it('Should_StorePlainTextDescription_When_JobDetailIsFetched', async () => {
@@ -135,6 +155,16 @@ describe('queue consumer', () => {
     await handleBatch({ messages: [msg] }, crawlEnv, fetcher);
 
     expect(state).toEqual({ acked: true, retriedWith: undefined });
+  });
+
+  it('Should_FetchEveryPostingInTheMessage_When_JobsMessageArrives', async () => {
+    const { msg, state } = fakeMessage({ kind: 'jobs', source: 'greenhouse', board: 'vtex', externalIds: ['1', '2'] });
+    const fetcher = fakeFetch({ [greenhouseJob('vtex', 1)]: ghJob(1, 'A'), [greenhouseJob('vtex', 2)]: ghJob(2, 'B') });
+
+    await handleBatch({ messages: [msg] }, crawlEnv, fetcher);
+
+    expect(state.acked).toBe(true);
+    expect((await openJobs()).map((j) => j.title)).toEqual(['A', 'B']);
   });
 
   it('Should_AckAndSkip_When_BoardIsNoLongerConfigured', async () => {

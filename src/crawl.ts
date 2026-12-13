@@ -1,12 +1,12 @@
-import { boards, sources, type Board } from './boards';
+import { loadBoards, sources, type Board } from './boards';
 import { closeJob, recordCrawl, storedVersions, upsertJob } from './db';
 import { HttpError } from './http';
 import type { SourceName } from './sources/types';
 
-/** Two kinds of work: read a whole board, or fetch one posting whose list entry changed. */
+/** Two kinds of work: read a whole board, or fetch the postings whose list entries changed. */
 export type CrawlMessage =
   | { kind: 'board'; source: SourceName; board: string }
-  | { kind: 'job'; source: SourceName; board: string; externalId: string };
+  | { kind: 'jobs'; source: SourceName; board: string; externalIds: string[] };
 
 export interface CrawlEnv {
   DB: D1Database;
@@ -15,10 +15,13 @@ export interface CrawlEnv {
 
 const QUEUE_BATCH = 100; // Queues accepts at most 100 messages per sendBatch
 const DB_BATCH = 50;
+// The free plan allows 10k queue operations a day (3 per message) and 50 fetches per invocation.
+// Grouping postings keeps both in check: 10 messages per batch x 4 postings = 40 fetches.
+export const JOBS_PER_MESSAGE = 4;
+// A new company can list hundreds of jobs. The rest are picked up by the next runs, as they are still unstored.
+export const MAX_DETAILS_PER_CRAWL = 200;
 
 const log = (event: string, data: Record<string, unknown>) => console.log(JSON.stringify({ event, ...data }));
-
-const findBoard = (source: SourceName, board: string) => boards.find((b) => b.source === source && b.board === board);
 
 function chunks<T>(items: T[], size: number): T[][] {
   const out: T[][] = [];
@@ -28,7 +31,10 @@ function chunks<T>(items: T[], size: number): T[][] {
 
 /** Cron entry point: one message per board, so each board fails and retries on its own. */
 export async function enqueueBoards(env: CrawlEnv) {
-  await env.CRAWL_QUEUE.sendBatch(boards.map((b) => ({ body: { kind: 'board', source: b.source, board: b.board } })));
+  const boards = await loadBoards(env.DB);
+  for (const part of chunks(boards, QUEUE_BATCH)) {
+    await env.CRAWL_QUEUE.sendBatch(part.map((b) => ({ body: { kind: 'board', source: b.source, board: b.board } })));
+  }
   log('crawl.scheduled', { boards: boards.length });
 }
 
@@ -50,11 +56,10 @@ export async function crawlBoard(env: CrawlEnv, b: Board, fetcher: typeof fetch,
   });
 
   if (source.detail) {
-    for (const part of chunks(changed, QUEUE_BATCH)) {
-      await env.CRAWL_QUEUE.sendBatch(
-        part.map((l) => ({ body: { kind: 'job', source: b.source, board: b.board, externalId: l.externalId } })),
-      );
-    }
+    const messages = chunks(changed.slice(0, MAX_DETAILS_PER_CRAWL), JOBS_PER_MESSAGE).map((part) => ({
+      body: { kind: 'jobs', source: b.source, board: b.board, externalIds: part.map((l) => l.externalId) } as const,
+    }));
+    for (const part of chunks(messages, QUEUE_BATCH)) await env.CRAWL_QUEUE.sendBatch(part);
   } else {
     for (const part of chunks(changed, DB_BATCH)) await env.DB.batch(part.map((l) => upsertJob(env.DB, b, l, now)));
   }
@@ -78,18 +83,20 @@ export async function crawlJob(env: CrawlEnv, b: Board, externalId: string, fetc
 export const retryDelay = (attempts: number) => Math.min(30 * 2 ** (attempts - 1), 900) * (1 + Math.random() * 0.3);
 
 export async function handleBatch(batch: Pick<MessageBatch<CrawlMessage>, 'messages'>, env: CrawlEnv, fetcher: typeof fetch) {
+  const boards = await loadBoards(env.DB);
   for (const msg of batch.messages) {
     const body = msg.body;
-    const b = findBoard(body.source, body.board);
+    const b = boards.find((x) => x.source === body.source && x.board === body.board);
     if (!b) {
-      // The board was removed from the config after the message was sent.
+      // The board was disabled or removed after the message was sent.
       log('crawl.unknown_board', { message: body });
       msg.ack();
       continue;
     }
     try {
       if (body.kind === 'board') await crawlBoard(env, b, fetcher);
-      else await crawlJob(env, b, body.externalId, fetcher);
+      // Upserts are idempotent, so a retry may safely fetch the postings that already succeeded.
+      else for (const id of body.externalIds) await crawlJob(env, b, id, fetcher);
       msg.ack();
     } catch (err) {
       const retryable = !(err instanceof HttpError) || err.retryable;
