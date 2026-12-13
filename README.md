@@ -6,6 +6,8 @@ No ar: **https://radar-vagas.fbossolani.workers.dev**
 
 É o projeto prático do [Roadmap de Engenharia de IA](https://felipebossolani.github.io/roadmap-engenharia-ia/). Cada etapa do roadmap vira uma versão deste código, marcada com uma tag (`etapa-00`, `etapa-01`…). Para ver o projeto como ele estava numa etapa, abra a tag.
 
+> Projeto educacional. Não tem vínculo com as empresas listadas: as vagas são publicadas por elas, e a candidatura é feita no site de cada uma.
+
 ## Etapa 00: a base
 
 Ainda sem IA. Antes do modelo, a coleta, a fila, o banco e a API precisam aguentar.
@@ -70,6 +72,10 @@ Tudo roda no plano grátis do Workers, sem servidor. Os limites que moldaram o c
 - **100 mil escritas no D1 por dia.** Por isso só se grava o que mudou.
 
 O roadmap ensina Postgres. Aqui o banco é D1 (SQLite) para caber no plano grátis.
+
+## Favicon e imagem de compartilhamento
+
+Gerados de [`design/`](design/) com `./design/render.sh` (Chrome headless). Edite o HTML de lá, não os PNGs.
 
 ## Rodar localmente
 

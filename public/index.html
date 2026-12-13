@@ -4,7 +4,20 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Radar de vagas</title>
-    <meta name="description" content="Vagas de tecnologia coletadas das páginas de carreira das empresas." />
+    <meta name="description" content="Vagas de tecnologia no Brasil, direto das páginas de carreira das empresas. Projeto educacional e de código aberto." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#11524c" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="pt_BR" />
+    <meta property="og:url" content="https://radar-vagas.fbossolani.workers.dev/" />
+    <meta property="og:title" content="Radar de vagas" />
+    <meta property="og:description" content="Vagas de tecnologia no Brasil, direto das páginas de carreira das empresas. Projeto educacional e de código aberto." />
+    <meta property="og:image" content="https://radar-vagas.fbossolani.workers.dev/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Radar de vagas: vagas de tecnologia no Brasil" />
+    <meta name="twitter:card" content="summary_large_image" />
     <style>
       :root {
         --bg: #f3f4f6; --paper: #fff; --ink: #1f2328; --muted: #59636e; --line: #d8dee4;
@@ -31,6 +44,7 @@
       button { font: inherit; margin-top: 1rem; padding: 0.6rem 1rem; border: 1px solid var(--accent); background: var(--paper); color: var(--accent); border-radius: 8px; cursor: pointer; }
       footer { margin-top: 3rem; font-size: 0.85rem; color: var(--muted); }
       footer a { color: var(--accent); }
+      footer p { margin: 0 0 0.6rem; }
       @media (max-width: 600px) { form { grid-template-columns: 1fr; } }
     </style>
   </head>
@@ -56,8 +70,13 @@
       <button id="more" hidden>Carregar mais</button>
 
       <footer>
-        Código aberto em <a href="https://github.com/felipebossolani/radar-vagas">github.com/felipebossolani/radar-vagas</a>.
-        Parte do <a href="https://felipebossolani.github.io/roadmap-engenharia-ia/">Roadmap de Engenharia de IA</a>.
+        <p>
+          Projeto educacional, feito para ensinar engenharia de IA na prática dentro do
+          <a href="https://felipebossolani.github.io/roadmap-engenharia-ia/">Roadmap de Engenharia de IA</a>.
+          Não tem vínculo com as empresas listadas. As vagas são publicadas por elas, e a candidatura é feita no site de cada uma.
+          As informações podem estar desatualizadas ou incompletas.
+        </p>
+        <p>Código aberto em <a href="https://github.com/felipebossolani/radar-vagas">github.com/felipebossolani/radar-vagas</a>.</p>
       </footer>
     </main>
 
