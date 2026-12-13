@@ -1,4 +1,4 @@
-export type SourceName = 'greenhouse' | 'ashby';
+export type SourceName = 'greenhouse' | 'ashby' | 'lever' | 'workable' | 'recruitee';
 export type Workplace = 'remote' | 'hybrid' | 'onsite';
 
 /** A job as every source must describe it. */
