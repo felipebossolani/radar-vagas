@@ -72,16 +72,28 @@ function openrouter(key: string, models: string[]): Llm {
   const url = 'https://openrouter.ai/api/v1/chat/completions';
   return {
     async complete(req, fetcher) {
-      const body = {
-        ...chatBody(req),
-        model: models[0],
-        // Tried in order when the first one is down or rate limited.
-        ...(models.length > 1 && { models }),
-        max_tokens: MAX_OUTPUT_TOKENS,
-        // Without this, a provider that does not support the schema silently ignores it.
-        provider: { require_parameters: true },
-      };
-      return chatResult(url, await post(url, { authorization: `Bearer ${key}` }, body, fetcher));
+      let lastError: unknown;
+      // Routing is done here and not with OpenRouter's own `models` list, because that list is refused as a
+      // whole (400) when one ID in it no longer exists, which is what happens when a free model is retired.
+      for (const model of models) {
+        const body = {
+          ...chatBody(req),
+          model,
+          max_tokens: MAX_OUTPUT_TOKENS,
+          reasoning: { effort: 'low' },
+          // Without this, a provider that does not support the schema silently ignores it.
+          provider: { require_parameters: true },
+        };
+        try {
+          return chatResult(url, await post(url, { authorization: `Bearer ${key}` }, body, fetcher));
+        } catch (err) {
+          // A bad key fails the same way on every model.
+          if (err instanceof HttpError && err.status === 401) throw err;
+          console.log(JSON.stringify({ event: 'llm.fallback', model, error: String(err) }));
+          lastError = err;
+        }
+      }
+      throw lastError;
     },
   };
 }

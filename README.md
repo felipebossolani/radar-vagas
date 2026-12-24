@@ -1,6 +1,6 @@
 # Radar de vagas
 
-Vagas de tecnologia coletadas das páginas de carreira de 23 empresas brasileiras, mostrando só as vagas de tecnologia no Brasil.
+Vagas de tecnologia coletadas das páginas de carreira de 26 empresas brasileiras, mostrando só as vagas de tecnologia no Brasil.
 
 No ar: **https://radar-vagas.fbossolani.workers.dev**
 
@@ -39,7 +39,7 @@ O código fala com três provedores ([`src/llm/`](src/llm/index.ts)), sem SDK. E
 
 | `LLM_PROVIDER` | Exemplo de `LLM_MODEL` | Secret |
 |---|---|---|
-| `openrouter` (padrão) | `z-ai/glm-5.3:free,openrouter/free` | `OPENROUTER_API_KEY` |
+| `openrouter` (padrão) | `particle-ai/particle-1:free,openrouter/free` | `OPENROUTER_API_KEY` |
 | `openai` | um modelo com saída estruturada | `OPENAI_API_KEY` |
 | `anthropic` | `claude-opus-5-6` | `ANTHROPIC_API_KEY` |
 
@@ -47,9 +47,9 @@ O código fala com três provedores ([`src/llm/`](src/llm/index.ts)), sem SDK. E
 npx wrangler secret put OPENROUTER_API_KEY
 ```
 
-Sem chave, a extração fica desligada e o resto funciona. No OpenRouter, a lista separada por vírgula é a ordem de preferência: se um modelo cair, o próximo responde. Os [modelos grátis](https://openrouter.ai/models?q=free) mudam com frequência.
+Sem chave, a extração fica desligada e o resto funciona. No OpenRouter, a lista separada por vírgula é a ordem de preferência: se um modelo sair do ar, atingir o limite ou deixar de ser grátis, o próximo responde. O último, `openrouter/free`, sorteia entre os [modelos grátis](https://openrouter.ai/models?q=free) do momento. Como só há opções grátis na lista, nada é cobrado.
 
-O OpenRouter libera [50 requisições grátis por dia](https://openrouter.ai/docs/api-reference/limits), ou 1.000 para quem já comprou 10 créditos. Por isso cada chamada leva 4 vagas, e cada coleta faz no máximo `LLM_CALLS_PER_RUN` chamadas. Com 10, são até 160 vagas por dia.
+O OpenRouter libera [50 requisições grátis por dia](https://openrouter.ai/docs/api-reference/limits), ou 1.000 para quem já comprou 10 créditos. Cada chamada lê uma vaga, e cada coleta faz no máximo `LLM_CALLS_PER_RUN` chamadas. O valor do repositório, 100, supõe os créditos. Sem eles, use 10.
 
 ## Alertas
 
@@ -75,7 +75,7 @@ Cron (a cada 6 h)
                     └─> busca o detalhe e grava
               └─ vaga que sumiu da lista é marcada como fechada
   └─> fila, 10 min depois: extração com LLM
-        └─> lê 4 vagas, grava e chama a próxima, até acabar a cota da coleta
+        └─> lê uma vaga, grava e chama a próxima, até acabar a cota da coleta
 
 D1 <── API (/api/jobs, /api/jobs/:id, /api/stats) <── página em public/
 ```
