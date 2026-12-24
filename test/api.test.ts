@@ -66,6 +66,33 @@ describe('GET /api/jobs', () => {
   });
 });
 
+describe('jobs read by the LLM', () => {
+  beforeAll(async () => {
+    const add = (id: string, area: string, workplace: string | null) =>
+      env.DB.prepare("INSERT INTO extractions (job_id, version, area, seniority, workplace, stack, extracted_at) VALUES (?, '1', ?, 'senior', ?, '[\"Kotlin\"]', '2026-12-10')").bind(id, area, workplace);
+    await env.DB.batch([add('ashby:nubank:n1', 'backend', 'remote'), add('greenhouse:vtex:v1', 'not_tech', 'remote')]);
+  });
+  const titles = async (qs: string) => (await (await get(`/api/jobs?${qs}`)).json<{ jobs: { title: string }[] }>()).jobs.map((j) => j.title);
+
+  it('Should_FindJobByTechnology', async () => {
+    expect(await titles('q=kotlin&tech=1')).toEqual(['Backend Engineer']);
+  });
+
+  it('Should_HideJob_When_TheLlmSaysItIsNotTech', async () => {
+    expect(await titles('tech=1')).not.toContain('Frontend Engineer');
+  });
+
+  it('Should_PreferTheSourceWorkplace_Over_TheLlm', async () => {
+    expect(await titles('workplace=remote')).toEqual(['100% Remote Data Engineer', 'Frontend Engineer']);
+  });
+
+  it('Should_FilterBySeniorityAndReturnStackAsList', async () => {
+    const body = await (await get('/api/jobs?seniority=senior&company=Nubank')).json<{ jobs: { stack: string[] }[] }>();
+    expect(body.jobs.map((j) => j.stack)).toEqual([['Kotlin']]);
+    expect((await get('/api/jobs?seniority=wizard')).status).toBe(400);
+  });
+});
+
 describe('GET /api/jobs/:id', () => {
   it('Should_ReturnJobWithDescription', async () => {
     const body = await (await get('/api/jobs/ashby:nubank:n1')).json<{ description: string }>();

@@ -1,14 +1,18 @@
 import { loadBoards, sources, type Board } from './boards';
 import { closeJob, recordCrawl, storedVersions, upsertJob } from './db';
+import { extractNext } from './extract';
 import { HttpError } from './http';
+import { llmFrom, type LlmEnv } from './llm';
 import type { SourceName } from './sources/types';
 
-/** Two kinds of work: read a whole board, or fetch the postings whose list entries changed. */
+/** Read a whole board, fetch the postings whose list entries changed, or send the next postings to the LLM. */
 export type CrawlMessage =
   | { kind: 'board'; source: SourceName; board: string }
-  | { kind: 'jobs'; source: SourceName; board: string; externalIds: string[] };
+  | { kind: 'jobs'; source: SourceName; board: string; externalIds: string[] }
+  | { kind: 'extract'; callsLeft: number };
 
-export interface CrawlEnv {
+export interface CrawlEnv extends LlmEnv {
+  LLM_CALLS_PER_RUN?: string;
   DB: D1Database;
   CRAWL_QUEUE: Queue<CrawlMessage>;
 }
@@ -36,6 +40,23 @@ export async function enqueueBoards(env: CrawlEnv) {
     await env.CRAWL_QUEUE.sendBatch(part.map((b) => ({ body: { kind: 'board', source: b.source, board: b.board } })));
   }
   log('crawl.scheduled', { boards: boards.length });
+}
+
+/**
+ * Extraction runs as a chain: each message makes one LLM request and sends the next message. So requests
+ * never overlap, two consumers never pick the same postings, and the run stops at a fixed budget.
+ * The delay lets the crawl of this same run store the new postings first.
+ */
+export async function enqueueExtraction(env: CrawlEnv) {
+  const callsLeft = Number(env.LLM_CALLS_PER_RUN ?? 0);
+  if (llmFrom(env) && callsLeft > 0) await env.CRAWL_QUEUE.send({ kind: 'extract', callsLeft }, { delaySeconds: 600 });
+}
+
+async function runExtraction(env: CrawlEnv, callsLeft: number, fetcher: typeof fetch) {
+  const llm = llmFrom(env);
+  if (!llm) return;
+  const done = await extractNext(env.DB, llm, fetcher);
+  if (done && callsLeft > 1) await env.CRAWL_QUEUE.send({ kind: 'extract', callsLeft: callsLeft - 1 }, { delaySeconds: 10 });
 }
 
 export async function crawlBoard(env: CrawlEnv, b: Board, fetcher: typeof fetch, now = new Date().toISOString()) {
@@ -86,17 +107,18 @@ export async function handleBatch(batch: Pick<MessageBatch<CrawlMessage>, 'messa
   const boards = await loadBoards(env.DB);
   for (const msg of batch.messages) {
     const body = msg.body;
-    const b = boards.find((x) => x.source === body.source && x.board === body.board);
-    if (!b) {
+    const b = body.kind === 'extract' ? undefined : boards.find((x) => x.source === body.source && x.board === body.board);
+    if (!b && body.kind !== 'extract') {
       // The board was disabled or removed after the message was sent.
       log('crawl.unknown_board', { message: body });
       msg.ack();
       continue;
     }
     try {
-      if (body.kind === 'board') await crawlBoard(env, b, fetcher);
+      if (body.kind === 'extract') await runExtraction(env, body.callsLeft, fetcher);
+      else if (body.kind === 'board') await crawlBoard(env, b!, fetcher);
       // Upserts are idempotent, so a retry may safely fetch the postings that already succeeded.
-      else for (const id of body.externalIds) await crawlJob(env, b, id, fetcher);
+      else for (const id of body.externalIds) await crawlJob(env, b!, id, fetcher);
       msg.ack();
     } catch (err) {
       const retryable = !(err instanceof HttpError) || err.retryable;

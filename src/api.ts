@@ -1,8 +1,15 @@
 import { Hono } from 'hono';
+import { SENIORITIES } from './extract';
 
 const WORKPLACES = ['remote', 'hybrid', 'onsite'] as const;
 // Data changes every 6 hours; a few minutes of staleness is fine and saves D1 reads.
 const CACHE = 'public, max-age=300';
+
+// The source's own workplace wins; the LLM only fills the gap.
+const FIELDS = `j.id, j.company, j.title, j.department, j.location, COALESCE(j.workplace, e.workplace) AS workplace, j.url, j.published_at,
+  e.area, e.seniority, e.stack, e.salary_min, e.salary_max, e.salary_currency, e.salary_period`;
+const FROM = 'FROM jobs j LEFT JOIN extractions e ON e.job_id = j.id';
+const toJob = (row: Record<string, unknown>) => ({ ...row, stack: row.stack ? (JSON.parse(row.stack as string) as string[]) : [] });
 
 export const api = new Hono<{ Bindings: { DB: D1Database } }>().basePath('/api');
 
@@ -12,6 +19,7 @@ api.get('/jobs', async (c) => {
   const q = c.req.query('q')?.trim() ?? '';
   const company = c.req.query('company') ?? '';
   const workplace = c.req.query('workplace') ?? '';
+  const seniority = c.req.query('seniority') ?? '';
   const brazil = c.req.query('brazil') ?? '';
   const tech = c.req.query('tech') ?? '';
   const limit = Number(c.req.query('limit') ?? 20);
@@ -21,52 +29,58 @@ api.get('/jobs', async (c) => {
   if (q.length > 100) errors.push('q: at most 100 characters');
   if (company.length > 100) errors.push('company: at most 100 characters');
   if (workplace && !(WORKPLACES as readonly string[]).includes(workplace)) errors.push(`workplace: one of ${WORKPLACES.join(', ')}`);
+  if (seniority && !(SENIORITIES as readonly string[]).includes(seniority)) errors.push(`seniority: one of ${SENIORITIES.join(', ')}`);
   if (brazil && brazil !== '1') errors.push('brazil: 1 or absent');
   if (tech && tech !== '1') errors.push('tech: 1 or absent');
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) errors.push('limit: integer from 1 to 50');
   if (!Number.isInteger(offset) || offset < 0 || offset > 1000) errors.push('offset: integer from 0 to 1000');
   if (errors.length) return c.json({ errors }, 400);
 
-  const where = ['closed_at IS NULL'];
+  const where = ['j.closed_at IS NULL'];
   const params: (string | number)[] = [];
   if (q) {
     // Escape LIKE wildcards so the user's text is matched literally.
-    where.push("title LIKE ? ESCAPE '\\'");
-    params.push(`%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`);
+    where.push("(j.title LIKE ? ESCAPE '\\' OR e.stack LIKE ? ESCAPE '\\')");
+    const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+    params.push(like, like);
   }
   if (company) {
-    where.push('company = ?');
+    where.push('j.company = ?');
     params.push(company);
   }
   if (workplace) {
-    where.push('workplace = ?');
+    where.push('COALESCE(j.workplace, e.workplace) = ?');
     params.push(workplace);
   }
-  if (brazil) where.push('brazil = 1');
-  if (tech) where.push('tech = 1');
+  if (seniority) {
+    where.push('e.seniority = ?');
+    params.push(seniority);
+  }
+  if (brazil) where.push('j.brazil = 1');
+  // Keywords pick the candidates; the LLM, once it has read the posting, can rule one out.
+  if (tech) where.push("j.tech = 1 AND COALESCE(e.area, '') <> 'not_tech'");
 
   const { results } = await c.env.DB.prepare(
-    `SELECT id, company, title, department, location, workplace, url, published_at FROM jobs
-     WHERE ${where.join(' AND ')} ORDER BY published_at DESC, id LIMIT ? OFFSET ?`,
+    `SELECT ${FIELDS} ${FROM}
+     WHERE ${where.join(' AND ')} ORDER BY j.published_at DESC, j.id LIMIT ? OFFSET ?`,
   )
     .bind(...params, limit + 1, offset)
     .all();
 
   const hasMore = results.length > limit;
   c.header('cache-control', CACHE);
-  return c.json({ jobs: results.slice(0, limit), next_offset: hasMore ? offset + limit : null });
+  return c.json({ jobs: results.slice(0, limit).map(toJob), next_offset: hasMore ? offset + limit : null });
 });
 
 api.get('/jobs/:id', async (c) => {
   const job = await c.env.DB.prepare(
-    `SELECT id, company, title, department, location, workplace, url, description, published_at, closed_at
-     FROM jobs WHERE id = ?`,
+    `SELECT ${FIELDS}, j.description, j.closed_at ${FROM} WHERE j.id = ?`,
   )
     .bind(c.req.param('id'))
     .first();
   if (!job) return c.json({ error: 'not found' }, 404);
   c.header('cache-control', CACHE);
-  return c.json(job);
+  return c.json(toJob(job));
 });
 
 api.get('/stats', async (c) => {

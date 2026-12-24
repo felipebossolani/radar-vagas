@@ -6,7 +6,7 @@
     "dev": "wrangler dev --test-scheduled",
     "deploy": "wrangler d1 migrations apply radar-vagas --remote && wrangler deploy",
     "db:migrate:local": "wrangler d1 migrations apply radar-vagas --local",
-    "types": "wrangler types",
+    "types": "wrangler types --env-file /dev/null",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

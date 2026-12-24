@@ -10,7 +10,7 @@ No ar: **https://radar-vagas.fbossolani.workers.dev**
 
 ## Etapa 00: a base
 
-Ainda sem IA. Antes do modelo, a coleta, a fila, o banco e a API precisam aguentar.
+Sem IA. Antes do modelo, a coleta, a fila, o banco e a API precisam aguentar.
 
 | Tópico do roadmap | Onde está |
 |---|---|
@@ -20,6 +20,49 @@ Ainda sem IA. Antes do modelo, a coleta, a fila, o banco e a API precisam aguent
 | [Resiliência](https://felipebossolani.github.io/roadmap-engenharia-ia/etapas/00-fundamentos-de-engenharia/#resiliência) | Timeout, retry com backoff e jitter, fila de mensagens mortas, e lista vazia não apaga vagas |
 | [Cache](https://felipebossolani.github.io/roadmap-engenharia-ia/etapas/00-fundamentos-de-engenharia/#cache) | `Cache-Control` nas respostas da API |
 | [Observabilidade](https://felipebossolani.github.io/roadmap-engenharia-ia/etapas/00-fundamentos-de-engenharia/#observabilidade) | Logs estruturados em JSON, lidos no Workers Logs |
+
+## Etapas 01 e 02: extração com LLM
+
+Um modelo lê cada vaga e devolve área, senioridade, tecnologias, salário e modelo de trabalho.
+
+| Tópico do roadmap | Onde está |
+|---|---|
+| [Saída estruturada e schemas](https://felipebossolani.github.io/roadmap-engenharia-ia/etapas/02-prompt-e-contexto/#saída-estruturada-e-schemas) | JSON Schema enviado ao modelo e conferido de novo na volta: [`src/extract.ts`](src/extract.ts) |
+| [Prompt e aprendizado em contexto](https://felipebossolani.github.io/roadmap-engenharia-ia/etapas/02-prompt-e-contexto/#prompt-e-aprendizado-em-contexto) | Regras por campo, com saída para "não sei" |
+| [Tokenização](https://felipebossolani.github.io/roadmap-engenharia-ia/etapas/01-fundamentos-de-llm/#tokenização) | Tokens de entrada e saída de cada chamada vão para o log |
+
+O schema garante o formato, não a verdade. Por isso o código confere a resposta com a vaga: tecnologia ou salário que não está no texto é descartado.
+
+### Trocar de modelo
+
+O código fala com três provedores ([`src/llm/`](src/llm/index.ts)), sem SDK. Escolha em `vars`, no `wrangler.jsonc`, e grave a chave como secret:
+
+| `LLM_PROVIDER` | Exemplo de `LLM_MODEL` | Secret |
+|---|---|---|
+| `openrouter` (padrão) | `z-ai/glm-5.3:free,openrouter/free` | `OPENROUTER_API_KEY` |
+| `openai` | um modelo com saída estruturada | `OPENAI_API_KEY` |
+| `anthropic` | `claude-opus-5-6` | `ANTHROPIC_API_KEY` |
+
+```sh
+npx wrangler secret put OPENROUTER_API_KEY
+```
+
+Sem chave, a extração fica desligada e o resto funciona. No OpenRouter, a lista separada por vírgula é a ordem de preferência: se um modelo cair, o próximo responde. Os [modelos grátis](https://openrouter.ai/models?q=free) mudam com frequência.
+
+O OpenRouter libera [50 requisições grátis por dia](https://openrouter.ai/docs/api-reference/limits), ou 1.000 para quem já comprou 10 créditos. Por isso cada chamada leva 4 vagas, e cada coleta faz no máximo `LLM_CALLS_PER_RUN` chamadas. Com 10, são até 160 vagas por dia.
+
+## Alertas
+
+No começo de cada coleta, o Radar confere as anteriores. Se uma empresa está há mais de 13 horas sem coleta, ou a extração há mais de 24 horas parada com vagas na fila, manda um e-mail quando o problema começa e outro quando termina: [`src/alerts.ts`](src/alerts.ts).
+
+O envio usa o [Resend](https://resend.com). Sem domínio próprio, ele só entrega para o e-mail dono da conta. Grave os dois secrets para ligar:
+
+```sh
+npx wrangler secret put RESEND_API_KEY
+npx wrangler secret put ALERT_EMAIL
+```
+
+Dois casos escapam: o próprio cron parar, e uma empresa que nunca foi coletada com sucesso.
 
 ## Como funciona
 
@@ -31,13 +74,15 @@ Cron (a cada 6 h)
               └─ Greenhouse: enfileira só as vagas novas ou alteradas, 4 por mensagem
                     └─> busca o detalhe e grava
               └─ vaga que sumiu da lista é marcada como fechada
+  └─> fila, 10 min depois: extração com LLM
+        └─> lê 4 vagas, grava e chama a próxima, até acabar a cota da coleta
 
 D1 <── API (/api/jobs, /api/jobs/:id, /api/stats) <── página em public/
 ```
 
-Ao gravar, cada vaga ganha duas marcas: se é no Brasil (pelo local) e se é de tecnologia (pelo cargo e departamento). São regras de palavra-chave em [`src/classify.ts`](src/classify.ts), simples de propósito: a etapa 02 troca isso por extração com LLM.
+Ao gravar, cada vaga ganha duas marcas: se é no Brasil (pelo local) e se é de tecnologia (pelo cargo e departamento). São regras de palavra-chave em [`src/classify.ts`](src/classify.ts), simples de propósito: elas escolhem o que vai para o LLM, que depois pode dizer que a vaga não é de tecnologia.
 
-Só vaga nova ou alterada é gravada. Isso mantém a coleta dentro do plano grátis e é a base para, nas próximas etapas, só mandar para o LLM o que mudou.
+Só vaga nova ou alterada é gravada. Isso mantém a coleta dentro do plano grátis, e o LLM só lê o que mudou.
 
 ## Fontes
 
