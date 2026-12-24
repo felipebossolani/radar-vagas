@@ -15,6 +15,7 @@ const openJobs = async () =>
 
 beforeEach(async () => {
   await env.DB.batch([
+    env.DB.prepare('DELETE FROM extractions'),
     env.DB.prepare('DELETE FROM jobs'),
     env.DB.prepare('DELETE FROM boards'),
     env.DB.prepare(

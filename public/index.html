@@ -31,7 +31,8 @@
       main { max-width: 860px; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
       h1 { font: 600 2.4rem/1.15 var(--serif); margin: 0 0 0.4rem; }
       .lead { color: var(--muted); margin: 0 0 1.5rem; }
-      form { display: grid; grid-template-columns: 1fr auto auto; gap: 0.5rem; margin-bottom: 1rem; }
+      form { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; margin-bottom: 1rem; }
+      form input { grid-column: 1 / -1; }
       input, select { font: inherit; padding: 0.6rem 0.75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); }
       input:focus, select:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
       .status { font: 0.8rem var(--mono); color: var(--muted); min-height: 1.2rem; margin: 0 0 0.5rem; }
@@ -41,6 +42,8 @@
       .title { font: 600 1.05rem var(--serif); color: var(--ink); }
       .meta { font-size: 0.85rem; color: var(--muted); margin-top: 0.15rem; }
       .tag { font: 0.72rem var(--mono); color: var(--accent); background: var(--accent-soft); padding: 0.1rem 0.4rem; border-radius: 4px; margin-left: 0.4rem; }
+      .stack { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.5rem; }
+      .stack span { font: 0.72rem var(--mono); color: var(--muted); border: 1px solid var(--line); padding: 0.1rem 0.4rem; border-radius: 4px; }
       button { font: inherit; margin-top: 1rem; padding: 0.6rem 1rem; border: 1px solid var(--accent); background: var(--paper); color: var(--accent); border-radius: 8px; cursor: pointer; }
       footer { margin-top: 3rem; font-size: 0.85rem; color: var(--muted); }
       footer a { color: var(--accent); }
@@ -54,13 +57,23 @@
       <p class="lead">Vagas de tecnologia coletadas das páginas de carreira das empresas, atualizadas a cada 6 horas.</p>
 
       <form id="search">
-        <input name="q" type="search" placeholder="Cargo, por exemplo: backend, dados, mobile" maxlength="100" autocomplete="off" />
+        <input name="q" type="search" placeholder="Cargo ou tecnologia, por exemplo: backend, dados, Kotlin" maxlength="100" autocomplete="off" />
         <select name="company"><option value="">Todas as empresas</option></select>
         <select name="workplace">
           <option value="">Qualquer modelo</option>
           <option value="remote">Remoto</option>
           <option value="hybrid">Híbrido</option>
           <option value="onsite">Presencial</option>
+        </select>
+        <select name="seniority">
+          <option value="">Qualquer senioridade</option>
+          <option value="intern">Estágio</option>
+          <option value="junior">Júnior</option>
+          <option value="mid">Pleno</option>
+          <option value="senior">Sênior</option>
+          <option value="staff">Staff ou especialista</option>
+          <option value="lead">Liderança técnica</option>
+          <option value="manager">Gestão</option>
         </select>
         <input type="hidden" name="brazil" value="1" />
         <input type="hidden" name="tech" value="1" />
@@ -74,7 +87,7 @@
           Projeto educacional, feito para ensinar engenharia de IA na prática dentro do
           <a href="https://felipebossolani.github.io/roadmap-engenharia-ia/">Roadmap de Engenharia de IA</a>.
           Não tem vínculo com as empresas listadas. As vagas são publicadas por elas, e a candidatura é feita no site de cada uma.
-          As informações podem estar desatualizadas ou incompletas.
+          As informações podem estar desatualizadas ou incompletas. Tecnologias, senioridade, salário e parte dos modelos de trabalho são extraídos do texto por IA e podem ter erros: confira na vaga original.
         </p>
         <p>Código aberto em <a href="https://github.com/felipebossolani/radar-vagas">github.com/felipebossolani/radar-vagas</a>.</p>
       </footer>
@@ -86,22 +99,38 @@
       const status = document.getElementById('status');
       const more = document.getElementById('more');
       const WORKPLACE = { remote: 'Remoto', hybrid: 'Híbrido', onsite: 'Presencial' };
+      const SENIORITY = Object.fromEntries([...form.seniority.options].filter((o) => o.value).map((o) => [o.value, o.text]));
+      const PERIOD = { hour: 'por hora', month: 'por mês', year: 'por ano' };
       let nextOffset = null;
       let controller;
 
       const stats = await fetch('/api/stats').then((r) => r.json()).catch(() => ({ boards: [] }));
       for (const b of stats.boards) form.company.append(new Option(`${b.company} (${b.open_jobs})`, b.company));
 
+      const el = (tag, className, textContent) => Object.assign(document.createElement(tag), { className, textContent });
+
+      function salary(job) {
+        const values = [...new Set([job.salary_min, job.salary_max].filter(Boolean))];
+        if (!values.length) return null;
+        const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: job.salary_currency, maximumFractionDigits: 0 });
+        return [values.map((v) => money.format(v)).join(' a '), PERIOD[job.salary_period]].filter(Boolean).join(' ');
+      }
+
       function render(job) {
         const li = document.createElement('li');
         const a = Object.assign(document.createElement('a'), { href: job.url, target: '_blank', rel: 'noopener noreferrer' });
         const title = Object.assign(document.createElement('div'), { className: 'title', textContent: job.title });
-        if (job.workplace) title.append(Object.assign(document.createElement('span'), { className: 'tag', textContent: WORKPLACE[job.workplace] }));
+        for (const tag of [WORKPLACE[job.workplace], SENIORITY[job.seniority]]) if (tag) title.append(el('span', 'tag', tag));
         const meta = Object.assign(document.createElement('div'), {
           className: 'meta',
-          textContent: [job.company, job.department, job.location].filter(Boolean).join(' · '),
+          textContent: [job.company, job.department, job.location, salary(job)].filter(Boolean).join(' · '),
         });
         a.append(title, meta);
+        if (job.stack.length) {
+          const stack = el('div', 'stack', '');
+          stack.append(...job.stack.slice(0, 8).map((s) => el('span', '', s)));
+          a.append(stack);
+        }
         li.append(a);
         return li;
       }

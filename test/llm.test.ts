@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest';
+import { llmFrom, type LlmEnv } from '../src/llm';
+
+const req = { system: 's', user: 'u', schemaName: 'x', schema: { type: 'object' } };
+
+async function call(env: LlmEnv, response: unknown) {
+  let sent: { url: string; headers: Headers; body: Record<string, unknown> } | undefined;
+  const fetcher = (async (url: string, init: RequestInit) => {
+    sent = { url, headers: new Headers(init.headers), body: JSON.parse(init.body as string) };
+    return Response.json(response);
+  }) as unknown as typeof fetch;
+  const result = await llmFrom(env)!.complete(req, fetcher);
+  return { result, sent: sent! };
+}
+
+const chat = { model: 'answered', choices: [{ message: { content: '{}' } }], usage: { prompt_tokens: 5, completion_tokens: 2 } };
+
+describe('LLM providers', () => {
+  it('Should_SendFallbacksAndRequireSchemaSupport_When_ProviderIsOpenRouter', async () => {
+    const { result, sent } = await call({ LLM_PROVIDER: 'openrouter', LLM_MODEL: 'a:free, b:free', OPENROUTER_API_KEY: 'k' }, chat);
+    expect(sent.url).toBe('https://openrouter.ai/api/v1/chat/completions');
+    expect(sent.headers.get('authorization')).toBe('Bearer k');
+    expect(sent.body).toMatchObject({ model: 'a:free', models: ['a:free', 'b:free'], provider: { require_parameters: true } });
+    expect(result).toEqual({ text: '{}', model: 'answered', inputTokens: 5, outputTokens: 2 });
+  });
+
+  it('Should_ThrowRetryableError_When_OpenRouterAnswers200WithAnError', async () => {
+    const env = { LLM_PROVIDER: 'openrouter', LLM_MODEL: 'a', OPENROUTER_API_KEY: 'k' };
+    await expect(call(env, { error: { code: 429, message: 'busy' } })).rejects.toMatchObject({ status: 429, retryable: true });
+  });
+
+  it('Should_UseStrictJsonSchema_When_ProviderIsOpenAI', async () => {
+    const { sent } = await call({ LLM_PROVIDER: 'openai', LLM_MODEL: 'm', OPENAI_API_KEY: 'k' }, chat);
+    expect(sent.url).toBe('https://api.openai.com/v1/chat/completions');
+    expect(sent.body).toMatchObject({ response_format: { type: 'json_schema', json_schema: { strict: true } } });
+  });
+
+  it('Should_UseOutputConfigAndSkipThinking_When_ProviderIsAnthropic', async () => {
+    const msg = { model: 'm', stop_reason: 'end_turn', content: [{ type: 'thinking' }, { type: 'text', text: '{}' }], usage: { input_tokens: 5, output_tokens: 2 } };
+    const env = { LLM_PROVIDER: 'anthropic', LLM_MODEL: 'm', ANTHROPIC_API_KEY: 'k' };
+    const { result, sent } = await call(env, msg);
+    expect(sent.headers.get('x-api-key')).toBe('k');
+    expect(sent.body).toMatchObject({ system: 's', output_config: { format: { type: 'json_schema' } } });
+    expect(result.text).toBe('{}');
+
+    expect((await call(env, { ...msg, stop_reason: 'refusal' })).result.text).toBe('');
+  });
+
+  it('Should_BeOff_When_KeyOrModelIsMissing', () => {
+    expect(llmFrom({ LLM_PROVIDER: 'openai', LLM_MODEL: 'm', OPENROUTER_API_KEY: 'k' })).toBeNull();
+    expect(llmFrom({ LLM_PROVIDER: 'openai', OPENAI_API_KEY: 'k' })).toBeNull();
+  });
+});

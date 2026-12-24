@@ -8,6 +8,15 @@
   // Every 6 hours, enqueue one message per job board.
   "triggers": { "crons": ["0 */6 * * *"] },
 
+  // Which LLM reads the postings. The API key is a secret: OPENROUTER_API_KEY, OPENAI_API_KEY or ANTHROPIC_API_KEY.
+  "vars": {
+    "LLM_PROVIDER": "openrouter",
+    // Free models, tried in order. They come and go: https://openrouter.ai/models?q=free
+    "LLM_MODEL": "z-ai/glm-5.3:free,nvidia/nemotron-3.5-super-vl:free,openrouter/free",
+    // OpenRouter allows 50 free requests a day. 10 per run, 4 runs a day, leaves room for retries.
+    "LLM_CALLS_PER_RUN": "10"
+  },
+
   "assets": { "directory": "./public" },
 
   "d1_databases": [

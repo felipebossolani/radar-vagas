@@ -1,5 +1,5 @@
 // Keyword rules for two filters the search page needs on day one.
-// They are deliberately simple: stage 02 of the roadmap replaces them with structured extraction by an LLM.
+// They are deliberately simple: they pick which postings go to the LLM (src/extract.ts), which then has the last word.
 
 const BRAZIL = new RegExp(
   [
