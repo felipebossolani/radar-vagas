@@ -12,9 +12,10 @@
   "vars": {
     "LLM_PROVIDER": "openrouter",
     // Free models, tried in order. They come and go: https://openrouter.ai/models?q=free
-    "LLM_MODEL": "z-ai/glm-5.3:free,nvidia/nemotron-3.5-super-vl:free,openrouter/free",
-    // OpenRouter allows 50 free requests a day. 10 per run, 4 runs a day, leaves room for retries.
-    "LLM_CALLS_PER_RUN": "10"
+    "LLM_MODEL": "particle-ai/particle-1:free,nvidia/nemotron-3.5-super-vl:free,openrouter/free",
+    // Up to 400 a day, inside OpenRouter's 1,000 free requests for accounts that bought 10 credits.
+    // Without credits the limit is 50 a day: use 10.
+    "LLM_CALLS_PER_RUN": "100"
   },
 
   "assets": { "directory": "./public" },

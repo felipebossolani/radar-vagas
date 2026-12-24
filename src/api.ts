@@ -57,8 +57,9 @@ api.get('/jobs', async (c) => {
     params.push(seniority);
   }
   if (brazil) where.push('j.brazil = 1');
-  // Keywords pick the candidates; the LLM, once it has read the posting, can rule one out.
-  if (tech) where.push("j.tech = 1 AND COALESCE(e.area, '') <> 'not_tech'");
+  // Keywords pick the candidates; the LLM can rule one out. Hiding a real tech job is the worse mistake,
+  // so a posting that names three or more technologies stays even if the model says it is not tech.
+  if (tech) where.push("j.tech = 1 AND (COALESCE(e.area, '') <> 'not_tech' OR json_array_length(e.stack) >= 3)");
 
   const { results } = await c.env.DB.prepare(
     `SELECT ${FIELDS} ${FROM}

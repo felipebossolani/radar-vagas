@@ -16,12 +16,38 @@ async function call(env: LlmEnv, response: unknown) {
 const chat = { model: 'answered', choices: [{ message: { content: '{}' } }], usage: { prompt_tokens: 5, completion_tokens: 2 } };
 
 describe('LLM providers', () => {
-  it('Should_SendFallbacksAndRequireSchemaSupport_When_ProviderIsOpenRouter', async () => {
+  it('Should_RequireSchemaSupport_When_ProviderIsOpenRouter', async () => {
     const { result, sent } = await call({ LLM_PROVIDER: 'openrouter', LLM_MODEL: 'a:free, b:free', OPENROUTER_API_KEY: 'k' }, chat);
     expect(sent.url).toBe('https://openrouter.ai/api/v1/chat/completions');
     expect(sent.headers.get('authorization')).toBe('Bearer k');
-    expect(sent.body).toMatchObject({ model: 'a:free', models: ['a:free', 'b:free'], provider: { require_parameters: true } });
+    expect(sent.body).toMatchObject({ model: 'a:free', provider: { require_parameters: true } });
     expect(result).toEqual({ text: '{}', model: 'answered', inputTokens: 5, outputTokens: 2 });
+  });
+
+  describe('routing between models', () => {
+    const run = async (statuses: number[]) => {
+      const tried: string[] = [];
+      const fetcher = (async (_url: string, init: RequestInit) => {
+        tried.push(JSON.parse(init.body as string).model);
+        const status = statuses[tried.length - 1];
+        return status === 200 ? Response.json(chat) : new Response('no', { status });
+      }) as unknown as typeof fetch;
+      const llm = llmFrom({ LLM_PROVIDER: 'openrouter', LLM_MODEL: 'a,b,c', OPENROUTER_API_KEY: 'k' })!;
+      const outcome = await llm.complete(req, fetcher).then(() => 'ok', (e: { status: number }) => e.status);
+      return { tried, outcome };
+    };
+
+    it('Should_TryTheNextModel_When_OneIsRetiredOrRateLimited', async () => {
+      expect(await run([400, 429, 200])).toEqual({ tried: ['a', 'b', 'c'], outcome: 'ok' });
+    });
+
+    it('Should_Fail_When_EveryModelFails', async () => {
+      expect(await run([400, 429, 503])).toEqual({ tried: ['a', 'b', 'c'], outcome: 503 });
+    });
+
+    it('Should_StopAtOnce_When_TheKeyIsRefused', async () => {
+      expect(await run([401])).toEqual({ tried: ['a'], outcome: 401 });
+    });
   });
 
   it('Should_ThrowRetryableError_When_OpenRouterAnswers200WithAnError', async () => {

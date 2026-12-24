@@ -68,9 +68,9 @@ describe('GET /api/jobs', () => {
 
 describe('jobs read by the LLM', () => {
   beforeAll(async () => {
-    const add = (id: string, area: string, workplace: string | null) =>
-      env.DB.prepare("INSERT INTO extractions (job_id, version, area, seniority, workplace, stack, extracted_at) VALUES (?, '1', ?, 'senior', ?, '[\"Kotlin\"]', '2026-12-10')").bind(id, area, workplace);
-    await env.DB.batch([add('ashby:nubank:n1', 'backend', 'remote'), add('greenhouse:vtex:v1', 'not_tech', 'remote')]);
+    const add = (id: string, area: string, workplace: string | null, stack: string) =>
+      env.DB.prepare("INSERT INTO extractions (job_id, version, area, seniority, workplace, stack, extracted_at) VALUES (?, '1', ?, 'senior', ?, ?, '2026-12-10')").bind(id, area, workplace, stack);
+    await env.DB.batch([add('ashby:nubank:n1', 'not_tech', 'remote', '["Kotlin","Go","AWS"]'), add('greenhouse:vtex:v1', 'not_tech', 'remote', '["Office"]')]);
   });
   const titles = async (qs: string) => (await (await get(`/api/jobs?${qs}`)).json<{ jobs: { title: string }[] }>()).jobs.map((j) => j.title);
 
@@ -78,8 +78,10 @@ describe('jobs read by the LLM', () => {
     expect(await titles('q=kotlin&tech=1')).toEqual(['Backend Engineer']);
   });
 
-  it('Should_HideJob_When_TheLlmSaysItIsNotTech', async () => {
-    expect(await titles('tech=1')).not.toContain('Frontend Engineer');
+  it('Should_HideNonTechJob_Only_When_ItNamesFewTechnologies', async () => {
+    const tech = await titles('tech=1');
+    expect(tech).not.toContain('Frontend Engineer');
+    expect(tech).toContain('Backend Engineer');
   });
 
   it('Should_PreferTheSourceWorkplace_Over_TheLlm', async () => {
@@ -88,7 +90,7 @@ describe('jobs read by the LLM', () => {
 
   it('Should_FilterBySeniorityAndReturnStackAsList', async () => {
     const body = await (await get('/api/jobs?seniority=senior&company=Nubank')).json<{ jobs: { stack: string[] }[] }>();
-    expect(body.jobs.map((j) => j.stack)).toEqual([['Kotlin']]);
+    expect(body.jobs.map((j) => j.stack)).toEqual([['Kotlin', 'Go', 'AWS']]);
     expect((await get('/api/jobs?seniority=wizard')).status).toBe(400);
   });
 });
