@@ -74,6 +74,7 @@
           <option value="staff">Staff ou especialista</option>
           <option value="lead">Liderança técnica</option>
           <option value="manager">Gestão</option>
+          <option value="unknown">Senioridade não informada</option>
         </select>
         <input type="hidden" name="brazil" value="1" />
         <input type="hidden" name="tech" value="1" />
@@ -99,7 +100,7 @@
       const status = document.getElementById('status');
       const more = document.getElementById('more');
       const WORKPLACE = { remote: 'Remoto', hybrid: 'Híbrido', onsite: 'Presencial' };
-      const SENIORITY = Object.fromEntries([...form.seniority.options].filter((o) => o.value).map((o) => [o.value, o.text]));
+      const SENIORITY = Object.fromEntries([...form.seniority.options].filter((o) => o.value && o.value !== 'unknown').map((o) => [o.value, o.text]));
       const PERIOD = { hour: 'por hora', month: 'por mês', year: 'por ano' };
       let nextOffset = null;
       let controller;

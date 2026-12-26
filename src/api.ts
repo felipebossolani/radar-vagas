@@ -52,7 +52,10 @@ api.get('/jobs', async (c) => {
     where.push('COALESCE(j.workplace, e.workplace) = ?');
     params.push(workplace);
   }
-  if (seniority) {
+  if (seniority === 'unknown') {
+    // Also covers postings the LLM has not read yet, so every job is reachable through some option.
+    where.push("COALESCE(e.seniority, 'unknown') = 'unknown'");
+  } else if (seniority) {
     where.push('e.seniority = ?');
     params.push(seniority);
   }
