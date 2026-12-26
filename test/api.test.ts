@@ -93,6 +93,17 @@ describe('jobs read by the LLM', () => {
     expect(body.jobs.map((j) => j.stack)).toEqual([['Kotlin', 'Go', 'AWS']]);
     expect((await get('/api/jobs?seniority=wizard')).status).toBe(400);
   });
+
+  it('Should_ListJobsWithoutSeniority_When_FilteringByUnknown', async () => {
+    const all = await titles('limit=50');
+    const senior = await titles('seniority=senior&limit=50');
+    const unread = await titles('seniority=unknown&limit=50');
+    expect(unread.length).toBeGreaterThan(0);
+    expect([...senior, ...unread].sort()).toEqual([...all].sort());
+
+    await env.DB.prepare("UPDATE extractions SET seniority = 'unknown' WHERE job_id = 'ashby:nubank:n1'").run();
+    expect(await titles('seniority=unknown&limit=50')).toContain('Backend Engineer');
+  });
 });
 
 describe('GET /api/jobs/:id', () => {
