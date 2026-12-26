@@ -20,6 +20,8 @@ export interface CrawlEnv extends LlmEnv {
 
 const QUEUE_BATCH = 100; // Queues accepts at most 100 messages per sendBatch
 const DB_BATCH = 50;
+const EMPTY_SINCE = 'empty since ';
+const EMPTY_GRACE_MS = 24 * 3_600_000;
 // The free plan allows 10k queue operations a day (3 per message) and 50 fetches per invocation.
 // Grouping postings keeps both in check: 10 messages per batch x 4 postings = 40 fetches.
 export const JOBS_PER_MESSAGE = 4;
@@ -66,10 +68,15 @@ export async function crawlBoard(env: CrawlEnv, b: Board, fetcher: typeof fetch,
   const openStored = [...stored.values()].filter((s) => !s.closed_at);
 
   // An empty board that used to have jobs is more likely an API hiccup than a hiring freeze: keep what we have.
+  // After a day of empty answers, believe it and close the jobs.
   if (all.length === 0 && openStored.length > 0) {
-    await recordCrawl(env.DB, b, 'empty list, kept stored jobs', openStored.length, now).run();
-    log('crawl.board.empty', { board: `${b.source}:${b.board}`, kept: openStored.length });
-    return { listed: 0, changed: 0, closed: 0 };
+    const row = await env.DB.prepare('SELECT last_status FROM boards WHERE source = ? AND board = ?').bind(b.source, b.board).first<{ last_status: string | null }>();
+    const since = row?.last_status?.startsWith(EMPTY_SINCE) ? row.last_status.slice(EMPTY_SINCE.length) : now;
+    if (Date.parse(now) - Date.parse(since) < EMPTY_GRACE_MS) {
+      await recordCrawl(env.DB, b, EMPTY_SINCE + since, openStored.length, now).run();
+      log('crawl.board.empty', { board: `${b.source}:${b.board}`, kept: openStored.length, since });
+      return { listed: 0, changed: 0, closed: 0 };
+    }
   }
 
   const listings = source.techInBrazilOnly ? all.filter((l) => isTech(l.title, l.department) && isBrazil(l.location)) : all;
@@ -79,7 +86,7 @@ export async function crawlBoard(env: CrawlEnv, b: Board, fetcher: typeof fetch,
   });
 
   if (source.detail) {
-    const messages = chunks(changed.slice(0, MAX_DETAILS_PER_CRAWL), JOBS_PER_MESSAGE).map((part) => ({
+    const messages = chunks(changed.slice(0, MAX_DETAILS_PER_CRAWL), source.jobsPerMessage ?? JOBS_PER_MESSAGE).map((part) => ({
       body: { kind: 'jobs', source: b.source, board: b.board, externalIds: part.map((l) => l.externalId), versions: part.map((l) => l.version) } as const,
     }));
     for (const part of chunks(messages, QUEUE_BATCH)) await env.CRAWL_QUEUE.sendBatch(part);
