@@ -6,7 +6,7 @@ const BRAZIL = new RegExp(
     'brazil', 'brasil', 's[ãa]o paulo', 'rio de janeiro', 'belo horizonte', 'curitiba', 'florian[óo]polis',
     'porto alegre', 'recife', 'campinas', 'salvador', 'fortaleza', 'bras[íi]lia', 'goi[âa]nia', 'manaus',
     'alphaville', 'barueri', 'osasco', 'joinville', 'uberl[âa]ndia', 'ribeir[ãa]o preto', 'santos',
-    'remoto', '[,\\-/] ?(sp|rj|mg)\\b',
+    'remoto', '[,\\-/] ?(sp|rj|mg)\\b', '\\bbr\\b',
     // Remote across Latin America is open to people in Brazil.
     'latam', 'latin america', 'am[ée]rica latina',
   ].join('|'),

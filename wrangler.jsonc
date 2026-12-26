@@ -35,7 +35,8 @@
     "consumers": [
       {
         "queue": "radar-vagas-crawl",
-        "max_batch_size": 10,
+        // Small batches: reading a career page takes CPU, and the free plan gives 10 ms per batch.
+        "max_batch_size": 2,
         "max_batch_timeout": 5,
         // Two consumers at most, to stay polite with the job boards.
         "max_concurrency": 2,

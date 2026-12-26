@@ -1,4 +1,5 @@
 import { loadBoards, sources, type Board } from './boards';
+import { isBrazil, isTech } from './classify';
 import { closeJob, recordCrawl, storedVersions, upsertJob } from './db';
 import { extractNext } from './extract';
 import { HttpError } from './http';
@@ -8,7 +9,7 @@ import type { SourceName } from './sources/types';
 /** Read a whole board, fetch the postings whose list entries changed, or send the next postings to the LLM. */
 export type CrawlMessage =
   | { kind: 'board'; source: SourceName; board: string }
-  | { kind: 'jobs'; source: SourceName; board: string; externalIds: string[] }
+  | { kind: 'jobs'; source: SourceName; board: string; externalIds: string[]; versions: string[] }
   | { kind: 'extract'; callsLeft: number };
 
 export interface CrawlEnv extends LlmEnv {
@@ -61,16 +62,17 @@ async function runExtraction(env: CrawlEnv, callsLeft: number, fetcher: typeof f
 
 export async function crawlBoard(env: CrawlEnv, b: Board, fetcher: typeof fetch, now = new Date().toISOString()) {
   const source = sources[b.source];
-  const [listings, stored] = await Promise.all([source.list(b.board, fetcher), storedVersions(env.DB, b)]);
+  const [all, stored] = await Promise.all([source.list(b.board, fetcher), storedVersions(env.DB, b)]);
   const openStored = [...stored.values()].filter((s) => !s.closed_at);
 
   // An empty board that used to have jobs is more likely an API hiccup than a hiring freeze: keep what we have.
-  if (listings.length === 0 && openStored.length > 0) {
+  if (all.length === 0 && openStored.length > 0) {
     await recordCrawl(env.DB, b, 'empty list, kept stored jobs', openStored.length, now).run();
     log('crawl.board.empty', { board: `${b.source}:${b.board}`, kept: openStored.length });
     return { listed: 0, changed: 0, closed: 0 };
   }
 
+  const listings = source.techInBrazilOnly ? all.filter((l) => isTech(l.title, l.department) && isBrazil(l.location)) : all;
   const changed = listings.filter((l) => {
     const s = stored.get(l.externalId);
     return !s || s.version !== l.version || s.closed_at !== null;
@@ -78,7 +80,7 @@ export async function crawlBoard(env: CrawlEnv, b: Board, fetcher: typeof fetch,
 
   if (source.detail) {
     const messages = chunks(changed.slice(0, MAX_DETAILS_PER_CRAWL), JOBS_PER_MESSAGE).map((part) => ({
-      body: { kind: 'jobs', source: b.source, board: b.board, externalIds: part.map((l) => l.externalId) } as const,
+      body: { kind: 'jobs', source: b.source, board: b.board, externalIds: part.map((l) => l.externalId), versions: part.map((l) => l.version) } as const,
     }));
     for (const part of chunks(messages, QUEUE_BATCH)) await env.CRAWL_QUEUE.sendBatch(part);
   } else {
@@ -94,9 +96,10 @@ export async function crawlBoard(env: CrawlEnv, b: Board, fetcher: typeof fetch,
   return { listed: listings.length, changed: changed.length, closed: gone.length };
 }
 
-export async function crawlJob(env: CrawlEnv, b: Board, externalId: string, fetcher: typeof fetch, now = new Date().toISOString()) {
+/** Stores the version seen in the list, because that is what the next crawl compares with. */
+export async function crawlJob(env: CrawlEnv, b: Board, externalId: string, version: string, fetcher: typeof fetch, now = new Date().toISOString()) {
   const job = await sources[b.source].detail!(b.board, externalId, fetcher);
-  if (job) await upsertJob(env.DB, b, job, now).run();
+  if (job) await upsertJob(env.DB, b, { ...job, version }, now).run();
   else await closeJob(env.DB, b, externalId, now).run();
 }
 
@@ -118,7 +121,7 @@ export async function handleBatch(batch: Pick<MessageBatch<CrawlMessage>, 'messa
       if (body.kind === 'extract') await runExtraction(env, body.callsLeft, fetcher);
       else if (body.kind === 'board') await crawlBoard(env, b!, fetcher);
       // Upserts are idempotent, so a retry may safely fetch the postings that already succeeded.
-      else for (const id of body.externalIds) await crawlJob(env, b!, id, fetcher);
+      else for (const [i, id] of body.externalIds.entries()) await crawlJob(env, b!, id, body.versions[i], fetcher);
       msg.ack();
     } catch (err) {
       const retryable = !(err instanceof HttpError) || err.retryable;

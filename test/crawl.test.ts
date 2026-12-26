@@ -91,8 +91,8 @@ describe('board with full postings (Ashby)', () => {
 describe('board with a light list (Greenhouse)', () => {
   it('Should_EnqueueOnlyNewOrUpdatedJobs_When_ListChanges', async () => {
     await crawlBoard(crawlEnv, vtex, fakeFetch({ [greenhouseList('vtex')]: { jobs: [ghJob(1, 'A'), ghJob(2, 'B')] } }));
-    await crawlJob(crawlEnv, vtex, '1', fakeFetch({ [greenhouseJob('vtex', 1)]: ghJob(1, 'A') }));
-    await crawlJob(crawlEnv, vtex, '2', fakeFetch({ [greenhouseJob('vtex', 2)]: ghJob(2, 'B') }));
+    await crawlJob(crawlEnv, vtex, '1', '2026-12-01T10:00:00Z', fakeFetch({ [greenhouseJob('vtex', 1)]: ghJob(1, 'A') }));
+    await crawlJob(crawlEnv, vtex, '2', '2026-12-01T10:00:00Z', fakeFetch({ [greenhouseJob('vtex', 2)]: ghJob(2, 'B') }));
     queue.sent.length = 0;
 
     await crawlBoard(
@@ -101,7 +101,7 @@ describe('board with a light list (Greenhouse)', () => {
       fakeFetch({ [greenhouseList('vtex')]: { jobs: [ghJob(1, 'A'), ghJob(2, 'B', '2026-12-05T10:00:00Z'), ghJob(3, 'C')] } }),
     );
 
-    expect(queue.sent).toEqual([{ kind: 'jobs', source: 'greenhouse', board: 'vtex', externalIds: ['2', '3'] }]);
+    expect(queue.sent).toEqual([{ kind: 'jobs', source: 'greenhouse', board: 'vtex', externalIds: ['2', '3'], versions: ['2026-12-05T10:00:00Z', '2026-12-01T10:00:00Z'] }]);
   });
 
   it('Should_GroupPostingsAndCapTheRun_When_BoardIsNew', async () => {
@@ -116,25 +116,43 @@ describe('board with a light list (Greenhouse)', () => {
 
   it('Should_StorePlainTextDescription_When_JobDetailIsFetched', async () => {
     const content = '&lt;p&gt;&lt;strong&gt;About&lt;/strong&gt; the role&lt;/p&gt;&lt;ul&gt;&lt;li&gt;TypeScript &amp;amp; Go&lt;/li&gt;&lt;/ul&gt;';
-    await crawlJob(crawlEnv, vtex, '7', fakeFetch({ [greenhouseJob('vtex', 7)]: { ...ghJob(7, 'Engineer'), content } }));
+    await crawlJob(crawlEnv, vtex, '7', '2026-12-01T10:00:00Z', fakeFetch({ [greenhouseJob('vtex', 7)]: { ...ghJob(7, 'Engineer'), content } }));
 
     expect((await openJobs())[0].description).toBe('About the role\nTypeScript & Go');
   });
 
   it('Should_StorePublishedDateInUtc_When_SourceUsesAnotherTimezone', async () => {
     const job = { ...ghJob(8, 'Engineer'), first_published: '2026-12-10T09:51:33-05:00' };
-    await crawlJob(crawlEnv, vtex, '8', fakeFetch({ [greenhouseJob('vtex', 8)]: job }));
+    await crawlJob(crawlEnv, vtex, '8', '2026-12-01T10:00:00Z', fakeFetch({ [greenhouseJob('vtex', 8)]: job }));
 
     const row = await env.DB.prepare('SELECT published_at FROM jobs').first<{ published_at: string }>();
     expect(row?.published_at).toBe('2026-12-10T14:51:33.000Z');
   });
 
   it('Should_CloseJob_When_DetailReturns404', async () => {
-    await crawlJob(crawlEnv, vtex, '9', fakeFetch({ [greenhouseJob('vtex', 9)]: ghJob(9, 'Engineer') }));
+    await crawlJob(crawlEnv, vtex, '9', '2026-12-01T10:00:00Z', fakeFetch({ [greenhouseJob('vtex', 9)]: ghJob(9, 'Engineer') }));
 
-    await crawlJob(crawlEnv, vtex, '9', fakeFetch({}));
+    await crawlJob(crawlEnv, vtex, '9', '2026-12-01T10:00:00Z', fakeFetch({}));
 
     expect((await openJobs())[0].closed_at).not.toBeNull();
+  });
+});
+
+describe('source that costs a page per job (InHire)', () => {
+  const dock: Board = { source: 'inhire', board: 'dock', company: 'Dock' };
+  const api = 'https://api.inhire.app/job-posts/public/pages';
+  const job = (jobId: string, displayName: string, location = 'Barueri, SP, BR') => ({ jobId, displayName, location, workplaceType: 'Hybrid' });
+  const page = { jobsPage: [job('i1', 'Data Engineer'), job('i2', 'Analista Contábil'), job('i3', 'Data Engineer', 'Bogotá, CO')] };
+
+  it('Should_FetchOnlyTechJobsInBrazil_And_OnlyOnce', async () => {
+    const first = await crawlBoard(crawlEnv, dock, fakeFetch({ [api]: page }));
+    expect(first).toEqual({ listed: 1, changed: 1, closed: 0 });
+    const [msg] = queue.sent;
+    if (msg.kind !== 'jobs') throw new Error('expected a jobs message');
+    expect(msg.externalIds).toEqual(['i1']);
+
+    await crawlJob(crawlEnv, dock, 'i1', msg.versions[0], fakeFetch({ [`${api}/i1`]: { ...job('i1', 'Data Engineer'), location: 'Barueri' } }));
+    expect((await crawlBoard(crawlEnv, dock, fakeFetch({ [api]: page }))).changed).toBe(0);
   });
 });
 
@@ -159,7 +177,7 @@ describe('queue consumer', () => {
   });
 
   it('Should_FetchEveryPostingInTheMessage_When_JobsMessageArrives', async () => {
-    const { msg, state } = fakeMessage({ kind: 'jobs', source: 'greenhouse', board: 'vtex', externalIds: ['1', '2'] });
+    const { msg, state } = fakeMessage({ kind: 'jobs', source: 'greenhouse', board: 'vtex', externalIds: ['1', '2'], versions: ['v1', 'v2'] });
     const fetcher = fakeFetch({ [greenhouseJob('vtex', 1)]: ghJob(1, 'A'), [greenhouseJob('vtex', 2)]: ghJob(2, 'B') });
 
     await handleBatch({ messages: [msg] }, crawlEnv, fetcher);
