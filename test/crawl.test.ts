@@ -86,6 +86,15 @@ describe('board with full postings (Ashby)', () => {
     expect(result.closed).toBe(0);
     expect((await openJobs())[0].closed_at).toBeNull();
   });
+
+  it('Should_CloseJobs_When_BoardStaysEmptyForADay', async () => {
+    const empty = () => fakeFetch({ [ashbyList('nubank')]: { jobs: [] } });
+    await crawlBoard(crawlEnv, nubank, fakeFetch({ [ashbyList('nubank')]: { jobs: [ashbyJob('a1', 'A')] } }), '2026-12-01T00:00:00.000Z');
+
+    expect((await crawlBoard(crawlEnv, nubank, empty(), '2026-12-01T06:00:00.000Z')).closed).toBe(0);
+    expect((await crawlBoard(crawlEnv, nubank, empty(), '2026-12-02T00:00:00.000Z')).closed).toBe(0);
+    expect((await crawlBoard(crawlEnv, nubank, empty(), '2026-12-02T06:00:00.000Z')).closed).toBe(1);
+  });
 });
 
 describe('board with a light list (Greenhouse)', () => {

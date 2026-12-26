@@ -8,6 +8,7 @@ import type { Listing, Source } from './types';
 export const sitemap: Source = {
   name: 'sitemap',
   techInBrazilOnly: true,
+  jobsPerMessage: 1,
 
   async list(board, fetcher) {
     const xml = (await getText(`https://${board}`, fetcher)) ?? '';
@@ -26,6 +27,6 @@ export const sitemap: Source = {
     if (new URL(externalId).host !== board.split('/')[0]) return null;
     const html = await getText(externalId, fetcher);
     const job = html && parseJobPosting(html);
-    return job ? { ...job, externalId, url: externalId, version: fingerprint(html) } : null;
+    return job ? { ...job, externalId, url: externalId, version: '' } : null;
   },
 };

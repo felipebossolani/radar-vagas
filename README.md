@@ -17,7 +17,7 @@ Sem IA. Antes do modelo, a coleta, a fila, o banco e a API precisam aguentar.
 | [HTTP e APIs](https://felipebossolani.github.io/roadmap-engenharia-ia/etapas/00-fundamentos-de-engenharia/#http-e-apis) | API em Hono com validação de entrada: [`src/api.ts`](src/api.ts) |
 | [Bancos de dados](https://felipebossolani.github.io/roadmap-engenharia-ia/etapas/00-fundamentos-de-engenharia/#bancos-de-dados) | D1 (SQLite) com migrations: [`migrations/`](migrations/) |
 | [Filas e processamento assíncrono](https://felipebossolani.github.io/roadmap-engenharia-ia/etapas/00-fundamentos-de-engenharia/#filas-e-processamento-assíncrono) | Cron enfileira uma mensagem por empresa; a fila busca e grava: [`src/crawl.ts`](src/crawl.ts) |
-| [Resiliência](https://felipebossolani.github.io/roadmap-engenharia-ia/etapas/00-fundamentos-de-engenharia/#resiliência) | Timeout, retry com backoff e jitter, fila de mensagens mortas, e lista vazia não apaga vagas |
+| [Resiliência](https://felipebossolani.github.io/roadmap-engenharia-ia/etapas/00-fundamentos-de-engenharia/#resiliência) | Timeout, retry com backoff e jitter, fila de mensagens mortas, e lista vazia só fecha as vagas depois de um dia |
 | [Cache](https://felipebossolani.github.io/roadmap-engenharia-ia/etapas/00-fundamentos-de-engenharia/#cache) | `Cache-Control` nas respostas da API |
 | [Observabilidade](https://felipebossolani.github.io/roadmap-engenharia-ia/etapas/00-fundamentos-de-engenharia/#observabilidade) | Logs estruturados em JSON, lidos no Workers Logs |
 
@@ -121,7 +121,7 @@ Para que a inclusão fique no histórico do projeto, abra um PR com uma migraç�
 Tudo roda no plano grátis do Workers, sem servidor. Os limites que moldaram o código:
 
 - **10 ms de CPU por invocação.** Por isso a coleta é dividida em mensagens pequenas na fila, entregues de duas em duas, e o código é TypeScript (Python nos Workers carrega o interpretador inteiro).
-- **10 mil operações de fila por dia (3 por mensagem) e 50 requisições externas por invocação.** Por isso cada mensagem leva até 4 vagas, e uma empresa nova entra com no máximo 200 vagas por coleta; o resto vem nas coletas seguintes.
+- **10 mil operações de fila por dia (3 por mensagem) e 50 requisições externas por invocação.** Por isso cada mensagem leva até 4 vagas (1 quando a vaga é uma página HTML, que gasta CPU), e uma empresa nova entra com no máximo 200 vagas por coleta; o resto vem nas coletas seguintes.
 - **100 mil escritas no D1 por dia.** Por isso só se grava o que mudou.
 
 O roadmap ensina Postgres. Aqui o banco é D1 (SQLite) para caber no plano grátis.

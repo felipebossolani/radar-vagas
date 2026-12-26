@@ -11,6 +11,7 @@ const origin = (board: string) => `https://${board.split('/')[0]}`;
 export const successfactors: Source = {
   name: 'successfactors',
   techInBrazilOnly: true,
+  jobsPerMessage: 1,
 
   async list(board, fetcher) {
     const found = new Map<string, Listing>();
@@ -38,6 +39,6 @@ export const successfactors: Source = {
     const url = origin(board) + externalId;
     const html = await getText(url, fetcher);
     const job = html && parseJobPosting(html);
-    return job ? { ...job, externalId, url, version: fingerprint(html) } : null;
+    return job ? { ...job, externalId, url, version: '' } : null;
   },
 };
