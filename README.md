@@ -1,6 +1,6 @@
 # Radar de vagas
 
-Vagas de tecnologia coletadas das páginas de carreira de 26 empresas brasileiras, mostrando só as vagas de tecnologia no Brasil.
+Vagas de tecnologia coletadas das páginas de carreira de 43 empresas que contratam no Brasil, mostrando só as vagas de tecnologia no Brasil.
 
 No ar: **https://radar-vagas.fbossolani.workers.dev**
 
@@ -71,7 +71,7 @@ Cron (a cada 6 h)
   └─> fila: uma mensagem por empresa
         └─> lista as vagas da empresa e compara com o que está no banco
               ├─ Ashby e Lever: a lista já traz a descrição, grava direto
-              └─ Greenhouse: enfileira só as vagas novas ou alteradas, 4 por mensagem
+              └─ Demais fontes: enfileira só as vagas novas ou alteradas, 4 por mensagem
                     └─> busca o detalhe e grava
               └─ vaga que sumiu da lista é marcada como fechada
   └─> fila, 10 min depois: extração com LLM
@@ -86,14 +86,22 @@ Só vaga nova ou alterada é gravada. Isso mantém a coleta dentro do plano grá
 
 ## Fontes
 
-Só APIs públicas de vagas, feitas para outros sites lerem:
+APIs públicas de vagas, feitas para outros sites lerem:
 
 - [Greenhouse Job Board API](https://developers.greenhouse.io/job-board.html)
 - [Ashby Job Posting API](https://developers.ashbyhq.com/docs/public-job-posting-api)
 - [Lever Postings API](https://github.com/lever/postings-api)
 - [Workable Job Widget API](https://help.workable.com/hc/en-us/articles/115012771647) e [Recruitee Careers Site API](https://docs.recruitee.com/reference/offers): adaptadores prontos, ainda sem empresa brasileira encontrada
 
-O SmartRecruiters ficou de fora: o `robots.txt` da API dele proíbe robôs.
+Páginas de carreira sem API documentada, lidas quando o `robots.txt` permite:
+
+- [InHire](src/sources/inhire.ts): o JSON que a própria página usa. O `robots.txt` permite busca com link para a origem e pede que o conteúdo não treine IA, então a descrição não é guardada e a vaga não vai para o LLM
+- [Eightfold](src/sources/eightfold.ts): o JSON da página do Mercado Livre
+- [SuccessFactors](src/sources/successfactors.ts) e [sitemap](src/sources/sitemap.ts): páginas HTML com a vaga marcada como [`JobPosting`](https://schema.org/JobPosting), o formato que os buscadores leem ([`src/sources/jobposting.ts`](src/sources/jobposting.ts))
+
+Nelas cada vaga custa uma página, então só entram as de tecnologia no Brasil. Como não têm documentação, podem mudar sem aviso.
+
+A Gupy ficou de fora: os [termos de uso](https://www.gupy.io/termos-de-uso-recrutamento-e-selecao-candidatos) proíbem agregar ou copiar partes da plataforma. O SmartRecruiters também: o `robots.txt` da API dele proíbe robôs.
 
 As requisições se identificam no `User-Agent` com o link deste repositório, e no máximo duas rodam em paralelo.
 
@@ -112,7 +120,7 @@ Para que a inclusão fique no histórico do projeto, abra um PR com uma migraç�
 
 Tudo roda no plano grátis do Workers, sem servidor. Os limites que moldaram o código:
 
-- **10 ms de CPU por invocação.** Por isso a coleta é dividida em mensagens pequenas na fila, e o código é TypeScript (Python nos Workers carrega o interpretador inteiro).
+- **10 ms de CPU por invocação.** Por isso a coleta é dividida em mensagens pequenas na fila, entregues de duas em duas, e o código é TypeScript (Python nos Workers carrega o interpretador inteiro).
 - **10 mil operações de fila por dia (3 por mensagem) e 50 requisições externas por invocação.** Por isso cada mensagem leva até 4 vagas, e uma empresa nova entra com no máximo 200 vagas por coleta; o resto vem nas coletas seguintes.
 - **100 mil escritas no D1 por dia.** Por isso só se grava o que mudou.
 

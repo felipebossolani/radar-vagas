@@ -1,11 +1,17 @@
 import { ashby } from './sources/ashby';
+import { eightfold } from './sources/eightfold';
 import { greenhouse } from './sources/greenhouse';
+import { inhire } from './sources/inhire';
 import { lever } from './sources/lever';
 import { recruitee } from './sources/recruitee';
+import { sitemap } from './sources/sitemap';
+import { successfactors } from './sources/successfactors';
 import { workable } from './sources/workable';
 import type { Source, SourceName } from './sources/types';
 
-export const sources: Record<SourceName, Source> = { greenhouse, ashby, lever, workable, recruitee };
+export const sources: Record<SourceName, Source> = {
+  greenhouse, ashby, lever, workable, recruitee, inhire, eightfold, successfactors, sitemap,
+};
 
 export interface Board {
   source: SourceName;
