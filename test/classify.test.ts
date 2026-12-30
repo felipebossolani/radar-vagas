@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isBrazil, isTech } from '../src/classify';
+import { isBrazil, isTech, titleSeniority } from '../src/classify';
 
 describe('isBrazil', () => {
   it.each([
@@ -33,4 +33,34 @@ describe('isTech', () => {
     ['Analista de Recursos Humanos', 'People'],
     ['Gerência Comercial', undefined],
   ])('Should_BeFalse_When_RoleIs_%s', (title, department) => expect(isTech(title, department)).toBe(false));
+});
+
+describe('titleSeniority', () => {
+  it.each([
+    ['Estágio em Dados', 'intern'],
+    ['Analista de Processos/ Dados Jr.', 'junior'],
+    ['Software Engineer I (Authorization) - Java/Golang', 'junior'],
+    ['Desenvolvedor Full Stack PL', 'mid'],
+    ['IT Governance Analyst II', 'mid'],
+    ['Senior Software Engineer, Backend', 'senior'],
+    ['Analista de Segurança (Especialista em Incidentes) Sênior - Brasil', 'senior'],
+    ['Analista de Fraude Sr. - Foco em Dados I São Paulo', 'senior'],
+    ['Software Engineer III', 'senior'],
+    ['Especialista SAP SD', 'staff'],
+    ['Tech Lead Full-Stack (Python / React / IA)', 'lead'],
+    ['Gerente Senior de Automação e Software', 'manager'],
+    ['Governance Architect - Senior Manager', 'manager'],
+    ['Senior Product Manager', 'senior'],
+    ['Pessoa Coordenadora de Engenharia de Dados | SP', 'manager'],
+  ])('Should_ReadLevel_From_%s', (title, level) => expect(titleSeniority(title)).toBe(level));
+
+  it.each([
+    'Data Engineer',
+    'Desenvolvedor PL/SQL',
+    'Consultor(a) SAP TRM – Júnior / Pleno',
+    'DEVELOPER JAVA (Pl, Sr & Spec) | Recife',
+    'Gerente de Produto',
+    'Gerente de Projetos em Arquitetura AWS - São Paulo',
+    'Consultor em Auditoria Interna de TI',
+  ])('Should_NotGuess_When_TitleIs_%s', (title) => expect(titleSeniority(title)).toBeNull());
 });

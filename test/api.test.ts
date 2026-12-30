@@ -106,6 +106,21 @@ describe('jobs read by the LLM', () => {
   });
 });
 
+describe('level read from the title', () => {
+  it('Should_UseTheTitle_Only_When_TheLlmHasNoLevel', async () => {
+    const now = '2026-12-10T00:00:00Z';
+    const add = (id: string) => upsertJob(env.DB, { ...vtex, company: 'Levels' }, { externalId: id, title: `Senior Engineer ${id}`, url: 'https://x', version: '1' }, now);
+    const read = (id: string, level: string) =>
+      env.DB.prepare("INSERT INTO extractions (job_id, version, area, seniority, stack) VALUES (?, '1', 'backend', ?, '[]')").bind(`greenhouse:vtex:${id}`, level);
+    await env.DB.batch([add('unread'), add('missed'), add('read'), read('missed', 'unknown'), read('read', 'staff')]);
+
+    const jobs = async (qs: string) => (await (await get(`/api/jobs?company=Levels${qs}`)).json<{ jobs: { title: string; seniority: string }[] }>()).jobs;
+    expect(Object.fromEntries((await jobs('')).map((j) => [j.title.split(' ')[2], j.seniority]))).toEqual({ unread: 'senior', missed: 'senior', read: 'staff' });
+    expect(await jobs('&seniority=senior')).toHaveLength(2);
+    expect(await jobs('&seniority=unknown')).toEqual([]);
+  });
+});
+
 describe('GET /api/jobs/:id', () => {
   it('Should_ReturnJobWithDescription', async () => {
     const body = await (await get('/api/jobs/ashby:nubank:n1')).json<{ description: string }>();
