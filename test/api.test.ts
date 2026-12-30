@@ -107,16 +107,17 @@ describe('jobs read by the LLM', () => {
 });
 
 describe('level read from the title', () => {
-  it('Should_UseTheTitle_Only_When_TheLlmHasNoLevel', async () => {
+  it('Should_PreferTheTitle_Over_TheLlm', async () => {
     const now = '2026-12-10T00:00:00Z';
-    const add = (id: string) => upsertJob(env.DB, { ...vtex, company: 'Levels' }, { externalId: id, title: `Senior Engineer ${id}`, url: 'https://x', version: '1' }, now);
+    const add = (id: string) => upsertJob(env.DB, { ...vtex, company: 'Levels' }, { externalId: id, title: id === 'untitled' ? 'Backend Engineer untitled' : `Senior Engineer ${id}`, url: 'https://x', version: '1' }, now);
     const read = (id: string, level: string) =>
       env.DB.prepare("INSERT INTO extractions (job_id, version, area, seniority, stack) VALUES (?, '1', 'backend', ?, '[]')").bind(`greenhouse:vtex:${id}`, level);
-    await env.DB.batch([add('unread'), add('missed'), add('read'), read('missed', 'unknown'), read('read', 'staff')]);
+    await env.DB.batch([add('unread'), add('missed'), add('wrong'), add('untitled'), read('missed', 'unknown'), read('wrong', 'junior'), read('untitled', 'staff')]);
 
     const jobs = async (qs: string) => (await (await get(`/api/jobs?company=Levels${qs}`)).json<{ jobs: { title: string; seniority: string }[] }>()).jobs;
-    expect(Object.fromEntries((await jobs('')).map((j) => [j.title.split(' ')[2], j.seniority]))).toEqual({ unread: 'senior', missed: 'senior', read: 'staff' });
-    expect(await jobs('&seniority=senior')).toHaveLength(2);
+    expect(Object.fromEntries((await jobs('')).map((j) => [j.title.split(' ')[2], j.seniority]))).toEqual({ unread: 'senior', missed: 'senior', wrong: 'senior', untitled: 'staff' });
+    expect(await jobs('&seniority=senior')).toHaveLength(3);
+    expect(await jobs('&seniority=junior')).toEqual([]);
     expect(await jobs('&seniority=unknown')).toEqual([]);
   });
 });

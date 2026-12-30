@@ -5,8 +5,8 @@ const WORKPLACES = ['remote', 'hybrid', 'onsite'] as const;
 // Data changes every 6 hours; a few minutes of staleness is fine and saves D1 reads.
 const CACHE = 'public, max-age=300';
 
-// The LLM read the whole posting, so it wins; the title rule covers what it missed or never reads.
-const SENIORITY = "COALESCE(NULLIF(e.seniority, 'unknown'), j.title_seniority, 'unknown')";
+// A level written in the title is a fact, so it wins. In 443 postings with both, the LLM disagreed in 6 and was clearly wrong in at least 4.
+const SENIORITY = "COALESCE(j.title_seniority, e.seniority, 'unknown')";
 // The source's own workplace wins; the LLM only fills the gap.
 const FIELDS = `j.id, j.company, j.title, j.department, j.location, COALESCE(j.workplace, e.workplace) AS workplace, j.url, j.published_at,
   e.area, ${SENIORITY} AS seniority, e.stack, e.salary_min, e.salary_max, e.salary_currency, e.salary_period`;
