@@ -82,7 +82,7 @@ D1 <── API (/api/jobs, /api/jobs/:id, /api/stats) <── página em public/
 
 Ao gravar, cada vaga ganha duas marcas: se é no Brasil (pelo local) e se é de tecnologia (pelo cargo e departamento). São regras de palavra-chave em [`src/classify.ts`](src/classify.ts), simples de propósito: elas escolhem o que vai para o LLM, que depois pode dizer que a vaga não é de tecnologia.
 
-Uma terceira regra lê o nível escrito no cargo, como "Pleno" ou "Sr.". Ela só vale quando o LLM não achou o nível ou não lê a vaga. Cargo com mais de um nível fica como não informado.
+Uma terceira regra lê o nível escrito no cargo, como "Pleno" ou "Sr.". Ela vale mais que a resposta do LLM, que fica para os cargos sem nível ou com mais de um.
 
 Só vaga nova ou alterada é gravada. Isso mantém a coleta dentro do plano grátis, e o LLM só lê o que mudou.
 
