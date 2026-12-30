@@ -1,5 +1,5 @@
 import type { Board } from './boards';
-import { isBrazil, isTech } from './classify';
+import { isBrazil, isTech, titleSeniority } from './classify';
 import type { Listing } from './sources/types';
 
 export const jobId = (b: Pick<Board, 'source' | 'board'>, externalId: string) => `${b.source}:${b.board}:${externalId}`;
@@ -17,14 +17,14 @@ export function upsertJob(db: D1Database, b: Board, job: Listing, now: string) {
   return db
     .prepare(
       `INSERT INTO jobs (id, source, board, external_id, company, title, department, location, workplace, url,
-                         description, version, published_at, first_seen_at, updated_at, closed_at, brazil, tech)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14, NULL, ?15, ?16)
+                         description, version, published_at, first_seen_at, updated_at, closed_at, brazil, tech, title_seniority)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14, NULL, ?15, ?16, ?17)
        ON CONFLICT (id) DO UPDATE SET
          company = excluded.company, title = excluded.title, department = excluded.department,
          location = excluded.location, workplace = excluded.workplace, url = excluded.url,
          description = excluded.description, version = excluded.version,
          published_at = excluded.published_at, updated_at = excluded.updated_at, closed_at = NULL,
-         brazil = excluded.brazil, tech = excluded.tech`,
+         brazil = excluded.brazil, tech = excluded.tech, title_seniority = excluded.title_seniority`,
     )
     .bind(
       jobId(b, job.externalId),
@@ -43,6 +43,7 @@ export function upsertJob(db: D1Database, b: Board, job: Listing, now: string) {
       now,
       isBrazil(job.location) ? 1 : 0,
       isTech(job.title, job.department) ? 1 : 0,
+      titleSeniority(job.title),
     );
 }
 

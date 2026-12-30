@@ -5,9 +5,11 @@ const WORKPLACES = ['remote', 'hybrid', 'onsite'] as const;
 // Data changes every 6 hours; a few minutes of staleness is fine and saves D1 reads.
 const CACHE = 'public, max-age=300';
 
+// The LLM read the whole posting, so it wins; the title rule covers what it missed or never reads.
+const SENIORITY = "COALESCE(NULLIF(e.seniority, 'unknown'), j.title_seniority, 'unknown')";
 // The source's own workplace wins; the LLM only fills the gap.
 const FIELDS = `j.id, j.company, j.title, j.department, j.location, COALESCE(j.workplace, e.workplace) AS workplace, j.url, j.published_at,
-  e.area, e.seniority, e.stack, e.salary_min, e.salary_max, e.salary_currency, e.salary_period`;
+  e.area, ${SENIORITY} AS seniority, e.stack, e.salary_min, e.salary_max, e.salary_currency, e.salary_period`;
 const FROM = 'FROM jobs j LEFT JOIN extractions e ON e.job_id = j.id';
 const toJob = (row: Record<string, unknown>) => ({ ...row, stack: row.stack ? (JSON.parse(row.stack as string) as string[]) : [] });
 
@@ -52,11 +54,9 @@ api.get('/jobs', async (c) => {
     where.push('COALESCE(j.workplace, e.workplace) = ?');
     params.push(workplace);
   }
-  if (seniority === 'unknown') {
-    // Also covers postings the LLM has not read yet, so every job is reachable through some option.
-    where.push("COALESCE(e.seniority, 'unknown') = 'unknown'");
-  } else if (seniority) {
-    where.push('e.seniority = ?');
+  if (seniority) {
+    // Never null, so every job is reachable through some option, 'unknown' included.
+    where.push(`${SENIORITY} = ?`);
     params.push(seniority);
   }
   if (brazil) where.push('j.brazil = 1');
