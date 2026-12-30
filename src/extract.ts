@@ -1,4 +1,4 @@
-import type { Llm } from './llm';
+import type { Grade, Llm } from './llm';
 
 export const AREAS = ['backend', 'frontend', 'fullstack', 'mobile', 'data', 'ai_ml', 'infra', 'security', 'qa', 'product', 'design', 'other_tech', 'not_tech'] as const;
 export const SENIORITIES = ['intern', 'junior', 'mid', 'senior', 'staff', 'lead', 'manager', 'unknown'] as const;
@@ -135,6 +135,19 @@ export function parseAnswer(text: string): Map<number, unknown> {
   }
 }
 
+const NO_STACK_EXPECTED = ['product', 'design', 'not_tech'];
+
+/**
+ * A technical posting with no technology at all is valid JSON and usually wrong: one free model did it in 22%
+ * of its answers, on postings full of them. Some postings really list none, so it is suspicious, not invalid.
+ */
+export function gradeAnswer(text: string, jobs: PendingJob[]): Grade {
+  const answers = parseAnswer(text);
+  const extractions = jobs.map((job, i) => validate(answers.get(i + 1), job));
+  if (extractions.some((e) => !e)) return 0;
+  return extractions.some((e) => e && !e.stack.length && !NO_STACK_EXPECTED.includes(e.area)) ? 1 : 2;
+}
+
 export async function pendingJobs(db: D1Database, limit: number): Promise<PendingJob[]> {
   const { results } = await db
     .prepare(
@@ -174,12 +187,12 @@ function saveFailure(db: D1Database, job: PendingJob) {
     .bind(job.id, job.version);
 }
 
-/** One request to the model. Returns how many postings it covered; 0 means there is nothing left to do. */
+/** One question to the model, repeated to the next one when the answer is weak. Returns how many postings it covered; 0 means there is nothing left to do. */
 export async function extractNext(db: D1Database, llm: Llm, fetcher: typeof fetch, now = new Date().toISOString()) {
   const jobs = await pendingJobs(db, JOBS_PER_CALL);
   if (!jobs.length) return 0;
 
-  const res = await llm.complete(buildPrompt(jobs), fetcher);
+  const res = await llm.complete(buildPrompt(jobs), fetcher, (text) => gradeAnswer(text, jobs));
   const answers = parseAnswer(res.text);
   let failed = 0;
   await db.batch(
