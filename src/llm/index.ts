@@ -15,8 +15,12 @@ export interface LlmResult {
   outputTokens: number;
 }
 
+/** How usable an answer is: 0 is unusable, 1 is valid but suspicious, 2 is good. */
+export type Grade = 0 | 1 | 2;
+
 export interface Llm {
-  complete(req: LlmRequest, fetcher: typeof fetch): Promise<LlmResult>;
+  /** With a list of models, an answer graded below 2 also moves on to the next one, and the best answer wins. */
+  complete(req: LlmRequest, fetcher: typeof fetch, grade?: (text: string) => Grade): Promise<LlmResult>;
 }
 
 export interface LlmEnv {
@@ -71,8 +75,9 @@ function chatResult(url: string, body: ChatCompletion): LlmResult {
 function openrouter(key: string, models: string[]): Llm {
   const url = 'https://openrouter.ai/api/v1/chat/completions';
   return {
-    async complete(req, fetcher) {
+    async complete(req, fetcher, grade = () => 2) {
       let lastError: unknown;
+      let best: { result: LlmResult; grade: Grade } | undefined;
       // Routing is done here and not with OpenRouter's own `models` list, because that list is refused as a
       // whole (400) when one ID in it no longer exists, which is what happens when a free model is retired.
       for (const model of models) {
@@ -85,7 +90,11 @@ function openrouter(key: string, models: string[]): Llm {
           provider: { require_parameters: true },
         };
         try {
-          return chatResult(url, await post(url, { authorization: `Bearer ${key}` }, body, fetcher));
+          const result = chatResult(url, await post(url, { authorization: `Bearer ${key}` }, body, fetcher));
+          const g = grade(result.text);
+          if (g === 2) return result;
+          console.log(JSON.stringify({ event: 'llm.weak_answer', model: result.model, grade: g }));
+          if (!best || g > best.grade) best = { result, grade: g };
         } catch (err) {
           // A bad key fails the same way on every model.
           if (err instanceof HttpError && err.status === 401) throw err;
@@ -93,6 +102,7 @@ function openrouter(key: string, models: string[]): Llm {
           lastError = err;
         }
       }
+      if (best) return best.result;
       throw lastError;
     },
   };

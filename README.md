@@ -47,9 +47,9 @@ O código fala com três provedores ([`src/llm/`](src/llm/index.ts)), sem SDK. E
 npx wrangler secret put OPENROUTER_API_KEY
 ```
 
-Sem chave, a extração fica desligada e o resto funciona. No OpenRouter, a lista separada por vírgula é a ordem de preferência: se um modelo sair do ar, atingir o limite ou deixar de ser grátis, o próximo responde. O último, `openrouter/free`, sorteia entre os [modelos grátis](https://openrouter.ai/models?q=free) do momento. Como só há opções grátis na lista, nada é cobrado.
+Sem chave, a extração fica desligada e o resto funciona. No OpenRouter, a lista separada por vírgula é a ordem de preferência: se um modelo sair do ar, atingir o limite ou deixar de ser grátis, o próximo responde. O próximo também é consultado quando a resposta vem inválida ou quando uma vaga técnica volta sem nenhuma tecnologia. O último, `openrouter/free`, sorteia entre os [modelos grátis](https://openrouter.ai/models?q=free) do momento. Como só há opções grátis na lista, nada é cobrado.
 
-O OpenRouter libera [50 requisições grátis por dia](https://openrouter.ai/docs/api-reference/limits), ou 1.000 para quem já comprou 10 créditos. Cada chamada lê uma vaga, e cada coleta faz no máximo `LLM_CALLS_PER_RUN` chamadas. O valor do repositório, 100, supõe os créditos. Sem eles, use 10.
+O OpenRouter libera [50 requisições grátis por dia](https://openrouter.ai/docs/api-reference/limits), ou 1.000 para quem já comprou 10 créditos. Cada chamada lê uma vaga, e cada coleta lê no máximo `LLM_CALLS_PER_RUN` vagas. Trocar de modelo no meio gasta uma requisição a mais. O valor do repositório, 100, supõe os créditos. Sem eles, use 10.
 
 ## Alertas
 

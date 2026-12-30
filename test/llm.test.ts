@@ -45,6 +45,16 @@ describe('LLM providers', () => {
       expect(await run([400, 429, 503])).toEqual({ tried: ['a', 'b', 'c'], outcome: 503 });
     });
 
+    it('Should_KeepTheBestAnswer_When_NoModelGivesAGoodOne', async () => {
+      const llm = llmFrom({ LLM_PROVIDER: 'openrouter', LLM_MODEL: 'a,b,c,d', OPENROUTER_API_KEY: 'k' })!;
+      const grades = { a: 0, b: 1, c: 1 } as Record<string, 0 | 1 | 2>;
+      const fetcher = (async (_url: string, init: RequestInit) => {
+        const { model } = JSON.parse(init.body as string);
+        return model === 'd' ? new Response('no', { status: 429 }) : Response.json({ model, choices: [{ message: { content: model } }] });
+      }) as unknown as typeof fetch;
+      expect((await llm.complete(req, fetcher, (text) => grades[text])).model).toBe('b');
+    });
+
     it('Should_StopAtOnce_When_TheKeyIsRefused', async () => {
       expect(await run([401])).toEqual({ tried: ['a'], outcome: 401 });
     });
